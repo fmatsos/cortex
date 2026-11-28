@@ -539,6 +539,34 @@ test("the share target: /s/<space>/share/ delivers into that space (behind its v
   expect([inbox("a").length, inbox("b").length, inbox("priv").length]).toEqual([1, 1, 1]); // each in its own space; the default one got the root's
 });
 
+test("a share sent from one space's site to another's (the Add page's destination): the same visibility check as for that space's own site, in JSON and multipart", async () => {
+  const root = instance(["a", "priv", "other"], { ...AUTH, default_space: "a" });
+  const ada = person(root, "1"), bob = person(root, "2");
+  hold(root, "priv", ada.id); // private: ada alone
+  hold(root, "other", bob.id); // private: bob alone
+  const { origin, send } = await start(root);
+  const inbox = (space: string) => { try { return readdirSync(join(root, "spaces", space, "inbox")); } catch { return []; } };
+  const form = () => { const f = new FormData(); f.set("as", "resource"); f.append("file", new File(["du texte"], "liste.txt", { type: "text/plain" })); return f; };
+  const json = (space: string, who: Record<string, string>) => send("POST", `/s/${space}/share/api`, { url: "http://127.0.0.1:1/x", as: "resource" }, { origin, ...who });
+  const multipart = (space: string, who: Record<string, string>) => fetch(`${origin}/s/${space}/share/api`, { method: "POST", headers: { origin, ...who }, body: form() });
+  // bob (a member of "other" only) is a stranger to "priv": the space does not exist for him, whatever the page the request leaves from
+  expect((await json("priv", bob.cookie)).status).toBe(404);
+  expect((await multipart("priv", bob.cookie)).status).toBe(404);
+  expect((await json("priv", {})).status).toBe(404); // signed out
+  expect((await multipart("priv", {})).status).toBe(404);
+  await Bun.sleep(50);
+  expect(inbox("priv")).toEqual([]);
+  // ada (a member of "priv") sends to it, and only to it
+  expect((await json("priv", ada.cookie)).status).toBe(200);
+  expect((await multipart("priv", ada.cookie)).status).toBe(200);
+  expect((await json("other", ada.cookie)).status).toBe(404);
+  const until = Date.now() + 5000;
+  while (inbox("priv").length < 2 && Date.now() < until) await Bun.sleep(20);
+  expect(inbox("priv").length).toBeGreaterThanOrEqual(2);
+  expect(inbox("other")).toEqual([]);
+  expect(inbox("a")).toEqual([]);
+});
+
 test("a link or a captured page is refused (409, with the reason) by a space of notes; a typed text takes the space's content and is delivered", async () => {
   const root = instance(["a", "n"], { ...AUTH, default_space: "a", spaces: { n: { content: ["notes"] } } });
   const { send } = await start(root);

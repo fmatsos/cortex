@@ -44,8 +44,9 @@ test("Add > Note: toolbar, preview, import and draft; the share request carries 
   await button(/^(Bold|Gras)$/).click();
   await expect(body).toHaveValue("**un mot**");
 
-  // a .md file fills the body, its first # heading becomes the title and leaves the body
+  // a .md file fills the body, its first # heading becomes the title and leaves the body; the body has text, so the import asks first
   await note.locator('input[type="file"]:not([multiple])').setInputFiles({ name: "idee.md", mimeType: "text/markdown", buffer: Buffer.from("# Titre importé\n\nCorps **importé**, avec un [lien](https://example.org).\n") });
+  await page.getByRole("dialog").getByRole("button", { name: /^(Replace with the file|Remplacer par le fichier)$/ }).click();
   await expect(title).toHaveValue("Titre importé");
   await expect(body).toHaveValue("Corps **importé**, avec un [lien](https://example.org).\n");
 
@@ -64,8 +65,9 @@ test("Add > Note: toolbar, preview, import and draft; the share request carries 
   await expect(why).toHaveValue("pour la veille");
 
   await button(/^(Add the note|Ajouter la note)$/).click();
-  await expect(page.getByText(/^(Added: the note is pending compilation\.|Ajoutée : la note attend sa compilation\.)$/)).toBeVisible();
+  await expect(page.locator("[data-capture-receipt]")).toBeVisible(); // the receipt takes the form's place
   expect(json()).toEqual([{ title: "Titre importé", text: "Corps **importé**, avec un [lien](https://example.org).\n", note: "pour la veille", as: "note" }]);
+  await button(/^(Add something else|Ajouter autre chose)$/).click();
   await expect(title).toHaveValue("");
   await expect(body).toHaveValue("");
   await page.reload(); // sent: the draft is gone
@@ -87,9 +89,10 @@ test("Add > Resource: a link is sent as JSON like the extension does, files as o
   await panel.getByLabel(/^(Link|Lien)$/).fill("https://example.org/article");
   await panel.getByLabel(/^(Why I keep it|Pourquoi je la garde)/).fill("pour la veille");
   await submit.click();
-  await expect(panel.getByText(/^(Link added|Lien ajouté)/)).toBeVisible();
+  await expect(panel.getByText(/^(Link added|Lien ajouté)/)).toBeVisible(); // in the receipt, which replaces the form
   expect(shares[0]!.type).toContain("application/json");
   expect(json()).toEqual([{ url: "https://example.org/article", note: "pour la veille", as: "resource" }]);
+  await panel.getByRole("button", { name: /^(Add something else|Ajouter autre chose)$/ }).click();
 
   await panel.locator('input[type="file"]').setInputFiles([
     { name: "rapport.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 x") },
@@ -107,6 +110,7 @@ test("Add > Resource: a link is sent as JSON like the extension does, files as o
   expect(form).toContain('name="file"; filename="rapport.pdf"');
   expect(form).not.toContain("idee.md"); // removed from the list before sending
   expect(shares).toHaveLength(2);
+  await panel.getByRole("button", { name: /^(Add something else|Ajouter autre chose)$/ }).click();
   await expect(panel.getByText("rapport.pdf")).toHaveCount(0); // sent: the list is empty
 });
 
@@ -132,12 +136,13 @@ test("Add > Note: attached files go with the note in one multipart request (text
   ]);
   await note.getByRole("button", { name: /(Remove|Retirer) liste\.txt/ }).click();
   await note.getByRole("button", { name: /^(Add the note|Ajouter la note)$/ }).click();
-  await expect(page.getByText(/^(Added: the note is pending compilation\.|Ajoutée : la note attend sa compilation\.)$/)).toBeVisible();
+  await expect(page.locator("[data-capture-receipt]")).toBeVisible();
   expect(shares).toHaveLength(1);
   expect(shares[0]!.type).toContain("multipart/form-data");
   const form = shares[0]!.body;
   for (const [k, v] of [["title", "Réunion"], ["text", "Compte rendu"], ["note", "à garder"], ["as", "note"]]) expect(form).toContain(`name="${k}"\r\n\r\n${v}`);
   expect(form).toContain('name="file"; filename="devis.pdf"');
   expect(form).not.toContain("liste.txt");
+  await note.getByRole("button", { name: /^(Add something else|Ajouter autre chose)$/ }).click();
   await expect(note.getByText("devis.pdf")).toHaveCount(0); // sent: the list is empty
 });

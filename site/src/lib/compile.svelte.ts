@@ -34,9 +34,19 @@ class CompileState {
 	summary = $state<{ done: number; failed: number; lastError?: string } | null>(null);
 	/** The server refused to start (409: another run, read-only…): its own words. */
 	error = $state("");
+	/**
+	 * A read failed for the network's sake while a run was being followed: the last counters stay, nothing is said about how it ended (the
+	 * server may well be working still) and the reading stops until the visitor resumes it (`resume`, which only reads: it never starts a run).
+	 */
+	interrupted = $state(false);
+	/** The first read has an answer (yes, or no for good): `available` is final. */
+	checked = $state(false);
+	/** The first read could not reach the server (it is asked again at the next page view, or on request). */
+	unreachable = $state(false);
 	announce = $state("");
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private probed = false;
+	private probing = false;
 	private seen = 0;
 
 	get running() { return this.status.running; }
@@ -48,15 +58,20 @@ class CompileState {
 
 	/** Reads the queue once (when the visitor is known to write there); a visit shows the entry or never does. */
 	async probe() {
-		if (this.probed) return;
-		this.probed = true;
+		if (this.probed || this.probing) return;
+		this.probing = true;
 		try {
 			const s = asStatus(await api(spaceApi("/api/compile")));
+			this.probed = true; this.checked = true; this.unreachable = false;
 			if (!s) return;
 			this.available = true;
 			this.apply(s);
 			if (s.running) this.poll(); // a run started elsewhere (another tab, an earlier visit): followed all the same
-		} catch { /* 401, 403, 404, out of reach: no entry */ }
+		} catch (e) {
+			// 401, 403, 404: no entry, for good. A network failure is not an answer: the next page view asks again
+			const offline = e instanceof ApiError && e.status === 0;
+			this.probed = !offline; this.checked = !offline; this.unreachable = offline;
+		} finally { this.probing = false; }
 	}
 
 	/** Starts the run. The server answers 202 with the status, or says why not (409, 400). */
@@ -78,15 +93,27 @@ class CompileState {
 
 	dismiss() { this.summary = null; this.error = ""; }
 
+	/** Follows a run again after an interruption: one read (`GET`), then the usual reading while it runs. A read that fails again leaves it interrupted. */
+	async resume() {
+		if (!this.interrupted) return;
+		this.interrupted = false;
+		await this.refresh();
+		if (this.running && !this.interrupted) this.poll();
+	}
+
 	private poll() {
 		clearTimeout(this.timer);
-		this.timer = setTimeout(() => void this.refresh().then(() => { if (this.running) this.poll(); }), POLL_MS);
+		this.timer = setTimeout(() => void this.refresh().then(() => { if (this.running && !this.interrupted) this.poll(); }), POLL_MS);
 	}
 
 	/** Reads the status again (the menu does when it opens: sources may have been added since the page loaded). */
 	async refresh() {
-		try { const s = asStatus(await api(spaceApi("/api/compile"))); if (s) this.apply(s); }
-		catch (e) { if (e instanceof ApiError && (e.status === 401 || e.status === 403)) { this.available = false; this.status = { ...this.status, running: false }; } }
+		try { const s = asStatus(await api(spaceApi("/api/compile"))); if (s) { this.interrupted = false; this.apply(s); } }
+		catch (e) {
+			if (e instanceof ApiError && (e.status === 401 || e.status === 403)) { this.available = false; this.status = { ...this.status, running: false }; this.interrupted = false; return; }
+			// the network (or the server) did not answer while a run was followed: the counters are the last known ones, and it is said
+			if (this.status.running && !this.interrupted) { this.interrupted = true; clearTimeout(this.timer); this.say(t("compile.interrupted")); }
+		}
 	}
 
 	private apply(s: CompileStatus) {

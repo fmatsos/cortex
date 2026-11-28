@@ -85,6 +85,7 @@
 					<DropdownMenu.Item disabled={compile.running || compile.status.pending === 0} class="gap-2" onSelect={() => void compile.start()}>
 						<Icon name="generated" size={16} />{compile.running ? t("compile.running") : t("compile.action", { count: compile.status.pending })}
 					</DropdownMenu.Item>
+					<DropdownMenu.Item href={toRoute("/queue")} class="gap-2"><Icon name="journal" size={16} />{t("queue.open")}</DropdownMenu.Item>
 					<DropdownMenu.Separator />
 				{/if}
 				{@render section()}

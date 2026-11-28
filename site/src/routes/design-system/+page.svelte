@@ -36,6 +36,8 @@
 	import * as Dialog from "#lib/components/ui/dialog/index.js";
 	import { StatusMessage } from "#lib/components/ui/status-message/index.js";
 	import { StatePanel } from "#lib/components/ui/state-panel/index.js";
+	import CaptureReceipt from "#lib/components/add/capture-receipt.svelte";
+	import CompileQueue from "#lib/components/compile-queue.svelte";
 
 	// ---- colours -------------------------------------------------------------------------------------------------
 	// tokens.css only scopes the dark palette on :root, so the dark panel cannot be a plain wrapper: both panels set
@@ -524,6 +526,19 @@
 					{#snippet actions()}<Button size="xs" variant="outline"><Icon name="retry" size={16} />{t("ds.status.retry")}</Button><Button size="xs" variant="ghost">{t("ds.panel.here")}</Button>{/snippet}
 				</StatePanel>
 				<StatePanel tone="loading" title={t("ds.panel.loading")} />
+			</div>
+		</div>
+
+		<h3 id="c-capture" class={h3}>Capture receipt, Compile queue</h3>
+		<div class="grid gap-4 lg:grid-cols-2">
+			<div class="flex flex-col gap-4">
+				<CaptureReceipt focus={false} destination={t("ds.receipt.space")} accepted={[t("ds.receipt.note")]} queueHref="#c-capture" returnHref="#c-capture" onanother={() => {}} />
+				<CaptureReceipt focus={false} destination={t("ds.receipt.space")} accepted={[t("ds.receipt.link")]} failed={[t("ds.receipt.failed")]} queueHref="#c-capture" returnHref="#c-capture" onanother={() => {}} />
+			</div>
+			<div class="flex flex-col gap-4">
+				<CompileQueue status={{ running: false, pending: 3, done: 0, failed: 0 }} space={t("ds.receipt.space")} returnHref="#c-capture" onstart={() => {}} onresume={() => {}} />
+				<CompileQueue status={{ running: true, pending: 1, done: 1, failed: 0, current: { id: "a2", title: t("ds.queue.current") } }} interrupted space={t("ds.receipt.space")} returnHref="#c-capture" onstart={() => {}} onresume={() => {}} />
+				<CompileQueue status={{ running: false, pending: 1, done: 2, failed: 1, lastError: t("ds.queue.error") }} summary={{ done: 2, failed: 1, lastError: t("ds.queue.error") }} space={t("ds.receipt.space")} returnHref="#c-capture" onstart={() => {}} onresume={() => {}} />
 			</div>
 		</div>
 

@@ -1,5 +1,5 @@
 import { api, ApiError } from "./api";
-import { spaceName } from "./space";
+import { spaceApiOf, spaceName } from "./space";
 
 /**
  * The spaces of a multi-space `cortex serve` the visitor may see (`GET /api/spaces`, at the root of the server). Anywhere else (a
@@ -62,7 +62,7 @@ function asDetail(v: unknown): SpaceDetail | undefined {
 	};
 }
 /** The per-space API of a space other than the page's own (the account page and the settings reach every space). */
-export const apiOf = (name: string, path: string) => `/s/${name}${path}`;
+export const apiOf = spaceApiOf;
 
 class Spaces {
 	available = $state(false);
@@ -85,6 +85,8 @@ class Spaces {
 		const d = this.details[this.current];
 		return { ...row, title: row.title ?? d?.title ?? null, content: row.content.length ? row.content : (d?.content ?? []), readOnly: row.readOnly || (d?.readOnly ?? false) };
 	}
+	/** The listing, the current space completed by its own detail (what it holds): what the Add page offers as destinations. */
+	get rows(): SpaceRow[] { const me = this.info; return this.list.map((r) => (me && r.name === me.name ? me : r)); }
 	/** The current space refuses writes (a note, a compilation, a validation): its favorites and journeys stay enabled. */
 	get readOnly(): boolean { return this.info?.readOnly === true; }
 	/** The current space takes this kind of source: not read-only, and its content leaves it out only when it says so (nothing known: the server decides). */
