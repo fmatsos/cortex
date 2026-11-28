@@ -1,0 +1,760 @@
+{
+  "status": "passed",
+  "browser": "system Chrome via Playwright",
+  "checks": [
+    "96 screen/theme/frame combinations: widths, no overflow, unique IDs, headings, isolated touch targets >=44px",
+    "16 screens at real 390px browser width",
+    "Search → scope → article → results preserves query and scope during visit",
+    "Assistant handoff, explicit send and stop",
+    "Capture draft, preview, protected import, attachments, receipt, queue network recovery and completion",
+    "All activity tabs",
+    "Space filter, empty result and switching",
+    "Command arrow navigation, Escape and focus return; scope/space/account/navigation dialogs",
+    "12 text/token contrast pairs >=4.5:1",
+    "System dark theme and manual light override"
+  ],
+  "screenCombinations": 96,
+  "realWidthScreens": 16,
+  "contrast": [
+    {
+      "theme": "light",
+      "pair": "fg/bg",
+      "ratio": 16.342389302733835
+    },
+    {
+      "theme": "light",
+      "pair": "dim/bg",
+      "ratio": 7.673208488971736
+    },
+    {
+      "theme": "light",
+      "pair": "primary/bg",
+      "ratio": 8.180402464146129
+    },
+    {
+      "theme": "light",
+      "pair": "on-primary/primary",
+      "ratio": 8.180402464146129
+    },
+    {
+      "theme": "light",
+      "pair": "on-accent/accent",
+      "ratio": 8.149893325612691
+    },
+    {
+      "theme": "light",
+      "pair": "on-warning/warning",
+      "ratio": 6.376317860082708
+    },
+    {
+      "theme": "dark",
+      "pair": "fg/bg",
+      "ratio": 13.9208783736916
+    },
+    {
+      "theme": "dark",
+      "pair": "dim/bg",
+      "ratio": 9.315668849604648
+    },
+    {
+      "theme": "dark",
+      "pair": "primary/bg",
+      "ratio": 9.685348169562436
+    },
+    {
+      "theme": "dark",
+      "pair": "on-primary/primary",
+      "ratio": 8.499168331040806
+    },
+    {
+      "theme": "dark",
+      "pair": "on-accent/accent",
+      "ratio": 8.564867557892109
+    },
+    {
+      "theme": "dark",
+      "pair": "on-warning/warning",
+      "ratio": 8.303336410959794
+    }
+  ],
+  "consoleErrors": [],
+  "externalRequests": [],
+  "limits": [
+    "Source review only for existing app; no application build or app test suites run.",
+    "No screen-reader or real-device assessment; token contrast and browser geometry checks are not an exhaustive accessibility audit."
+  ],
+  "screens": [
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "home",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "search",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "article",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "assistant",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "add",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "queue",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "spaces",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "graph",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "activity",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "account",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "states",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "paths",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "maintenance",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "help",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "command",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "phone",
+      "screen": "notes",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "home",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "search",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "article",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "assistant",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "add",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "queue",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "spaces",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "graph",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "activity",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "account",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "states",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "paths",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "maintenance",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "help",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "command",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "tablet",
+      "screen": "notes",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "home",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "search",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "article",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "assistant",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "add",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "queue",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "spaces",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "graph",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "activity",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "account",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "states",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "paths",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "maintenance",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "help",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "command",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "light",
+      "frame": "desktop",
+      "screen": "notes",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "home",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "search",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "article",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "assistant",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "add",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "queue",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "spaces",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "graph",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "activity",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "account",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "states",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "paths",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "maintenance",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "help",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "command",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "phone",
+      "screen": "notes",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "home",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "search",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "article",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "assistant",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "add",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "queue",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "spaces",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "graph",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "activity",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "account",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "states",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "paths",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "maintenance",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "help",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "command",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "tablet",
+      "screen": "notes",
+      "width": 820,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "home",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "search",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "article",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "assistant",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "add",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "queue",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "spaces",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "graph",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "activity",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "account",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "states",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "paths",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "maintenance",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "help",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "command",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "theme": "dark",
+      "frame": "desktop",
+      "screen": "notes",
+      "width": 1440,
+      "overflow": false
+    }
+  ]
+}
