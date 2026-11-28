@@ -7,15 +7,19 @@
 	import SearchBox from "#lib/components/search-box.svelte";
 	import SearchScope from "#lib/components/search-scope.svelte";
 	import SearchFacets from "#lib/components/search-facets.svelte";
-	import TypeBadge from "#lib/components/type-badge.svelte";
+	import AcrossResults from "#lib/components/search/across-results.svelte";
+	import ResultsCounter from "#lib/components/search/results-counter.svelte";
+	import { Button } from "#lib/components/ui/button/index.js";
+	import { StatePanel } from "#lib/components/ui/state-panel/index.js";
+	import { StatusMessage } from "#lib/components/ui/status-message/index.js";
 	import { account } from "#lib/account.svelte.js";
 	import { ApiError } from "#lib/api.js";
-	import { bySpace, hitHref, searchAcross, type Across, type Scope } from "#lib/space-search.js";
-	import { labelOf, spaces } from "#lib/spaces.svelte.js";
-	import SpaceBadges from "#lib/components/space-badges.svelte";
+	import { ACROSS_LIMIT, bySpace, searchAcross, type Across } from "#lib/space-search.js";
+	import { contextOf, HERE, rootOf, sameContext, searchQuery, validContext, type SearchContext } from "#lib/search-context.js";
+	import { spaces } from "#lib/spaces.svelte.js";
 	import { favs } from "#lib/favs.svelte.js";
 	import { fold } from "#lib/fold.js";
-	import { toPage, toRoute } from "#lib/links.js";
+	import { siteBase, toPage, toRoute } from "#lib/links.js";
 	import { activeValues, diagnose, IS_VALUES, localizeQuery, parseQuery, removeToken, token, valueWords, wantsFav, withPassage } from "#lib/query.js";
 	import { type Engine, facetCounts, facetsOf, highlight, loadEngine, rank as localRank, search as run } from "#lib/search-client.js";
 	import { cachedHybrid, cachedJudged, hybrid, judged, probe, rows as serverRows, sections, worthAsking, type Hybrid, type Judged, type Row } from "#lib/server-search.js";
@@ -35,24 +39,58 @@
 	let undoBtn = $state<HTMLButtonElement | null>(null);
 
 	// Beyond this space (signed in, several spaces): the server searches the spaces asked for and fuses the answers; the local index stays the
-	// one of this space, so that the page below is replaced by the results grouped by space while the scope is wider.
-	let scope = $state<Scope>("current");
-	let picked = $state<string[]>([]);
-	const wide = $derived(scope !== "current" && !!account.me && spaces.list.length > 1);
+	// one of this space, so that the page below is replaced by the results grouped by space while the scope is wider. The scope is part of the
+	// search (`search.scope`, `search.picked`) and of its address (`spaces=`): a reload, a shared link and Back restore it.
+	const wide = $derived(search.scope !== "current" && !!account.me && spaces.list.length > 1);
+	// what is asked of the server: the scope, a moment after the last box was ticked (each tick is not a request)
+	let applied = $state<SearchContext>(HERE);
+	const PICK_DELAY = 300;
+	$effect(() => {
+		const c = search.context, was = untrack(() => applied);
+		if (sameContext(c, was)) return;
+		if (!(c.scope === "set" && was.scope === "set")) { applied = c; return; }
+		const id = setTimeout(() => (applied = c), PICK_DELAY);
+		return () => clearTimeout(id);
+	});
+	// the names of an address are the visitor's own spaces once these are known; the others are dropped without a word (the server checks access anyway)
+	$effect(() => {
+		if (!spaces.loaded || !spaces.available) return;
+		untrack(() => {
+			const cur = search.context, c = validContext(cur, spaces.names);
+			if (c.scope !== cur.scope || c.picked.length !== cur.picked.length) { search.adopt(c); applied = c; }
+		});
+	});
+	// the results asked for; they stay on screen, marked as loading, while the next ones come
 	let across = $state<{ q: string; res?: Across; failed?: boolean }>();
+	let acrossBusy = $state(false);
+	let retries = $state(0);
 	const groups = $derived(across?.res ? bySpace(across.res.hits, across.res.spaces) : []);
 	const spaceOf = (name: string) => spaces.list.find((s) => s.name === name);
 	$effect(() => {
-		const v = search.validated.trim(), on = wide, target = scope === "all" ? "all" as const : [...picked];
-		across = undefined;
-		if (!on || !v || (target !== "all" && !target.length)) return;
+		const v = search.validated.trim(), on = wide, c = applied;
+		void retries;
+		const target = c.scope === "all" ? "all" as const : [...c.picked];
+		if (!on || !v || (target !== "all" && !target.length)) { across = undefined; acrossBusy = false; return; }
 		const ctl = new AbortController();
-		untrack(() => void searchAcross(v, target, ctl.signal).then(
-			(res) => { across = { q: v, res }; },
-			(e) => { if (ctl.signal.aborted) return; if (e instanceof ApiError && e.status === 401) account.expire(); across = { q: v, failed: true }; },
-		));
+		untrack(() => {
+			if (across?.failed) across = undefined;
+			acrossBusy = true;
+			void searchAcross(v, target, ctl.signal).then(
+				(res) => { across = { q: v, res }; acrossBusy = false; },
+				(e) => { if (ctl.signal.aborted) return; if (e instanceof ApiError && e.status === 401) account.expire(); across = { q: v, failed: true }; acrossBusy = false; },
+			);
+		});
 		return () => ctl.abort();
 	});
+	const searching = $derived(search.validated.trim() === text && (acrossBusy || !across));
+	// where the results come back to from an article of another space: this very search, with its scope
+	const back = $derived.by(() => {
+		if (!across) return undefined;
+		const u = new URL(`${toRoute("/search")}${searchQuery(across.q, applied)}`, location.href);
+		return u.pathname + u.search;
+	});
+	const retryAcross = () => { retries++; };
+	const hereOnly = () => { search.adopt(HERE); applied = HERE; };
 
 	const q = $derived(search.q);
 	const text = $derived(q.trim());
@@ -133,7 +171,7 @@
 	const issues = $derived(diagnose(parsed, tagSet));
 	const noFav = $derived(wantsFav(parsed) && !favs.ids.length);
 	const nOps = $derived(parsed.ops.length);
-	const urlOf = (query: string) => `${toRoute("/search")}?q=${encodeURIComponent(query)}`;
+	const urlOf = (query: string, c: SearchContext = search.context) => `${toRoute("/search")}${searchQuery(query, c)}`;
 	const titleOf = (id: string) => engine?.docs.find((d) => d.id === id)?.title ?? t("search.thePage");
 
 	const load = () => { failed = false; loadEngine().then((e) => (engine = e), () => (failed = true)); };
@@ -150,10 +188,16 @@
 	afterNavigate((nav) => {
 		const url = nav.to?.url;
 		const p = url?.searchParams.get("q") ?? "";
-		if (url?.searchParams.has("q") || nav.type === "popstate") {
+		if (url?.searchParams.has("q") || url?.searchParams.has("spaces") || nav.type === "popstate") {
 			if (p !== search.q.trim()) search.q = p;
-			// arriving with ?q=, a link, back / forward: a validated search. The in-place update of the URL while typing is not.
-			if (!(nav.type === "goto" && nav.from?.route.id === nav.to?.route.id)) search.validated = p.trim();
+			// arriving with ?q=, a link, back / forward: a validated search, in the scope the address says (none: this space).
+			// The in-place update of the URL while typing or choosing is neither.
+			if (!(nav.type === "goto" && nav.from?.route.id === nav.to?.route.id)) {
+				search.validated = p.trim();
+				const c = url ? contextOf(url.searchParams, spaces.loaded && spaces.available ? spaces.names : undefined) : HERE;
+				search.adopt(c);
+				applied = c;
+			}
 		}
 		ready = true;
 	});
@@ -191,12 +235,14 @@
 		});
 		return () => ctl.abort();
 	});
-	// typing updates the URL in place (without a history entry)
+	// typing and choosing where to look update the URL in place (without a history entry): the query and the scope, the one as much as the other
+	$effect(() => { void search.q; limit = STEP; });
 	$effect(() => {
-		const v = search.q.trim();
-		limit = STEP;
-		if (!ready || (new URLSearchParams(location.search).get("q") ?? "") === v) return;
-		void goto(v ? urlOf(v) : toRoute("/search"), { shallow: true, replace: true, keepFocus: true, noScroll: true });
+		const v = search.q.trim(), c = applied;
+		if (!ready) return;
+		const now = new URLSearchParams(location.search);
+		if ((now.get("q") ?? "") === v && sameContext(contextOf(now), c)) return;
+		void goto(urlOf(v, c), { shallow: true, replace: true, keepFocus: true, noScroll: true });
 	});
 
 	// Announcement for screen readers: number of results (zero included), only at the end of typing
@@ -221,37 +267,37 @@
 
 <h1 class="text-3xl font-semibold tracking-tight">{t("nav.search")}</h1>
 <SearchBox variant="main" live class="mt-4" />
-<SearchScope choose bind:scope bind:picked />
+<SearchScope choose bind:scope={search.scope} bind:picked={search.picked} />
 <FilterChips bind:value={() => search.q, (v) => search.apply(v)} class="mt-3" />
 
 
 {#if wide}
 	<section aria-labelledby="across-h" class="mt-6 min-w-0">
 		<h2 id="across-h" class="sr-only">{t("search.resultsLabel")}</h2>
-		<p class="text-muted-foreground min-h-6 text-sm" role="status">
-			{#if !text}{t("spaces.search.hint")}
-			{:else if scope === "set" && !picked.length}{t("spaces.search.none")}
-			{:else if across?.failed}{t("spaces.search.failed")}
-			{:else if !across || across.q !== search.validated.trim()}{search.validated.trim() === text ? t("spaces.search.loading") : t("spaces.search.hint")}
-			{:else}{t("search.results", { count: across.res?.hits.length ?? 0 })}{/if}
-		</p>
-		{#each groups as g (g.space)}
-			{@const s = spaceOf(g.space)}
-			<section aria-label={t("spaces.search.group", { title: s ? labelOf(s) : g.space })} class="mt-4" data-space={g.space}>
-				<h3 class="bg-muted flex flex-wrap items-center gap-x-2 gap-y-1 border px-3 py-2 text-base font-semibold"><Icon name="space" size={20} /><span lang={contentLang}>{s ? labelOf(s) : g.space}</span><span class="text-muted-foreground text-xs font-normal">{g.space}</span>{#if s}<SpaceBadges content={s.content} readOnly={s.readOnly} />{/if}<span class="text-muted-foreground ml-auto text-sm font-normal tabular-nums">{t("search.results", { count: g.hits.length })}</span></h3>
-				<ul class="divide-border divide-y">
-					{#each g.hits as h (h.id)}
-						<li class="py-4">
-							<p class="mb-1.5 flex flex-wrap items-center gap-2"><TypeBadge type={h.type} /></p>
-							<a href={hitHref(h)} data-sveltekit-reload lang={contentLang} class="text-link link-content text-lg leading-snug font-semibold underline-offset-4 hover:underline">{@html highlight(h.title, parsed)}</a>
-							{#if h.extract}<p lang={contentLang} class="mt-1 line-clamp-3 text-[0.9375rem]">{@html highlight(h.extract.length > 320 ? `${h.extract.slice(0, 320)} …` : h.extract, parsed)}</p>{/if}
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{/each}
-		{#if text && across?.res && !across.res.hits.length && across.q === search.validated.trim()}
-			<p class="py-6 font-medium">{t("spaces.search.empty")}</p>
+		{#if across?.failed && !searching}
+			<div class="mt-4">
+				<StatePanel tone="error" title={t("spaces.search.failed")}>
+					{#snippet actions()}
+						<Button size="sm" variant="outline" onclick={retryAcross}><Icon name="retry" size={16} />{t("common.retry")}</Button>
+						<Button size="sm" variant="ghost" onclick={hereOnly}>{t("spaces.search.backHere")}</Button>
+					{/snippet}
+				</StatePanel>
+			</div>
+		{:else}
+			<StatusMessage busy={searching}>
+				{#if !text}{t("spaces.search.hint")}
+				{:else if search.scope === "set" && !search.picked.length}{t("spaces.search.none")}
+				{:else if searching}{search.validated.trim() === text ? t("spaces.search.loading") : t("spaces.search.hint")}
+				{:else if across?.res}{t("search.results", { count: across.res.hits.length })}
+				{:else}{t("spaces.search.hint")}{/if}
+			</StatusMessage>
+			{#if across?.res?.capped}<p class="text-muted-foreground text-sm" data-across-capped>{t("spaces.search.capped", { count: ACROSS_LIMIT })}</p>{/if}
+		{/if}
+		{#if across?.res && groups.length}
+			<AcrossResults {groups} {spaceOf} {parsed} q={across.q} root={rootOf(siteBase())} {back} busy={searching} />
+		{/if}
+		{#if text && across?.res && !across.res.hits.length && !searching}
+			<div class="mt-4"><StatePanel tone="empty" title={t("spaces.search.empty")} /></div>
 		{/if}
 	</section>
 {:else}
@@ -272,22 +318,7 @@
 	<section aria-labelledby="pages-h" class="min-w-0">
 		<h2 id="pages-h" class="sr-only">{t("search.resultsLabel")}</h2>
 		<!-- visible counter (not announced on every keystroke); the announcement is in the status region below -->
-		<p class="text-muted-foreground min-h-6 text-sm">
-			{#if !text}
-				{#if facets}{t("search.inWiki", { count: facets.total })}{/if}
-			{:else if failed}
-				<Icon name="error" size={16} class="inline" /> {t("search.indexUnavailable")}
-				<button type="button" class="text-foreground inline-flex min-h-6 items-center gap-1 underline underline-offset-4" onclick={load}><Icon name="retry" size={16} />{t("common.retry")}</button>
-			{:else if !engine}
-				{t("search.loadingIndex")}
-			{:else if onServer}
-				{t("search.results", { count: total })}
-			{:else if res.total}
-				{res.total > res.hits.length ? t("search.resultsPartial", { shown: res.hits.length, count: res.total }) : t("search.results", { count: res.total })}
-			{:else}
-				{t("search.noResults")}
-			{/if}
-		</p>
+		<ResultsCounter {text} {failed} loaded={!!engine} {onServer} {total} shown={res.hits.length} matches={res.total} inWiki={facets?.total} onretry={load} />
 		<p class="sr-only" role="status">{announced}</p>
 		<!-- the judge's ranking: polite and discreet, never a blocking state; the region stays in the page so that its changes are announced -->
 		<p role="status" aria-live="polite" class="text-muted-foreground text-sm" data-ranking={judging ? "busy" : srv?.phase === "judged" ? "done" : undefined}>

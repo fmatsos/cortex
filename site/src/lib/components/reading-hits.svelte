@@ -4,12 +4,14 @@
 	import { hasTerms, hitRanges, hitTerms, type HitTerms } from "#lib/article.js";
 	import { parseQuery } from "#lib/query.js";
 	import { toRoute } from "#lib/links.js";
+	import { searchQuery } from "#lib/search-context.js";
 	import { t as tr } from "#lib/i18n/index.js";
 
 	// Reading a search result (UX26): when the address carries `?q=`, the found terms are highlighted in the body
 	// (`<mark>`), "Aller au passage trouvé" leads to the first, then "Passage suivant / précédent" walks through the others;
-	// "Retour aux résultats" goes back to the search (to the same place if you came from it). The highlighting can be cleared at will.
-	let { container, q, pageId, fromSearch }: { container?: HTMLElement; q: string; pageId: string; fromSearch: boolean } = $props();
+	// "Retour aux résultats" goes back to the search (to the same place if you came from it; to the very search, scope included, when the
+	// address names it: `back`, a result of another space). The highlighting can be cleared at will.
+	let { container, q, pageId, fromSearch, back: returnTo }: { container?: HTMLElement; q: string; pageId: string; fromSearch: boolean; /** The validated address of the search the visitor comes from. */ back?: string } = $props();
 
 	const terms = $derived(hitTerms(parseQuery(q)));
 	const key = $derived(`${pageId}|${q}`);
@@ -76,9 +78,9 @@
 		announce = tr("hits.announce", { n: at + 1, total: marks.length, text: around });
 	};
 
-	const searchHref = $derived(`${toRoute("/search")}?q=${encodeURIComponent(q)}`);
+	const searchHref = $derived(returnTo ?? `${toRoute("/search")}${searchQuery(q)}`);
 	// coming from the search: history back restores the results, the filter and the position
-	const back = (e: MouseEvent) => { if (fromSearch && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) { e.preventDefault(); history.back(); } };
+	const back = (e: MouseEvent) => { if (!returnTo && fromSearch && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) { e.preventDefault(); history.back(); } };
 </script>
 
 {#if active}
@@ -98,7 +100,7 @@
 					<span class="text-muted-foreground tabular-nums" aria-hidden="true">{at + 1} / {marks.length}</span>
 				{/if}
 			{/if}
-			<Button variant="outline" size="sm" href={searchHref} onclick={back}><Icon name="back" size={16} />{tr("hits.backToResults")}</Button>
+			<Button variant="outline" size="sm" href={searchHref} onclick={back} data-sveltekit-reload={returnTo ? "" : undefined}><Icon name="back" size={16} />{tr("hits.backToResults")}</Button>
 			<Button variant="ghost" size="sm" onclick={() => (dismissed = key)}><Icon name="clear" size={16} />{tr("hits.clear")}</Button>
 		</div>
 		<p role="status" class="sr-only">{announce}</p>

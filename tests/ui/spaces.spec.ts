@@ -17,7 +17,7 @@ type Mock = {
   details: Record<string, Detail>;
   archived: { name: string; title: string | null; content: Content[]; archived_at: string }[];
   /** What `GET /api/search?spaces=…` answers, and the query strings it was asked with. */
-  across: { hits: { space: string; id: string; title: string; type: string; extract: string; match: string }[]; spaces: string[] };
+  across: { hits: { space: string; id: string; title: string; type: string; extract: string; match: string; status?: string; verified?: boolean; needsReview?: boolean }[]; spaces: string[] };
   searches: string[];
   /** The bodies of `POST /s/<space>/api/ask`, the answer it gives and the status (default 200). */
   asks: { path: string; body: any }[];
@@ -281,8 +281,9 @@ test.describe("search across spaces", () => {
     await expect(carnet).toContainText("Journal alpha");
     await expect(carnet).toContainText(/Notes/); // what the space holds, as everywhere
     expect(m.searches).toEqual(["/api/search?q=alpha&spaces=all&limit=50"]);
-    await expect(carnet.getByRole("link", { name: "Journal alpha" })).toHaveAttribute("href", "/s/carnet/wiki/journal/2026-11-27/");
-    await expect(demo.getByRole("link", { name: "Alpha concept" })).toHaveAttribute("href", "/s/demo/wiki/concepts/alpha/");
+    // the hit carries the query (the article highlights it) and the way back to this very search, scope included
+    await expect(carnet.getByRole("link", { name: "Journal alpha" })).toHaveAttribute("href", /^\/s\/carnet\/wiki\/journal\/2026-11-27\/\?q=alpha&back=%2Fs%2Fdemo%2Fsearch%2F%3Fq%3Dalpha%26spaces%3Dall$/);
+    await expect(demo.getByRole("link", { name: "Alpha concept" })).toHaveAttribute("href", /^\/s\/demo\/wiki\/concepts\/alpha\/\?q=alpha&back=/);
     // back to this space: the page of its own index again
     await scope(page).getByRole("radio", { name: /This space|Cet espace/ }).check();
     await expect(page.getByRole("region", { name: /Results of|Résultats de/ })).toHaveCount(0);
@@ -303,6 +304,141 @@ test.describe("search across spaces", () => {
     await page.route("**/api/search?*", (r) => r.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
     await scope(page).getByRole("checkbox", { name: /Famille/ }).uncheck();
     await expect(page.getByText(/search across spaces failed|recherche dans les espaces a échoué/)).toBeVisible();
+  });
+
+  test("the scope is part of the search: it survives a reload, a shared link and Back, and typing or a chip keeps it", async ({ page }) => {
+    const m = newMock({ across });
+    await mount(page, m);
+    const all = scope(page).getByRole("radio", { name: /All my spaces|Tous mes espaces/ });
+    await page.goto("/s/demo/search/?q=alpha&spaces=all");
+    await expect(all).toBeChecked();
+    await expect(page.getByRole("region", { name: /Results of Demo space|Résultats de Demo space/ })).toContainText("Alpha concept");
+    await page.reload();
+    await expect(all).toBeChecked();
+    await expect(page.getByRole("region", { name: /Results of Carnet personnel|Résultats de Carnet personnel/ })).toContainText("Journal alpha");
+    expect(m.searches.every((s) => s.includes("spaces=all"))).toBe(true);
+    // away and Back: the address still says where to look
+    await page.goto("/s/demo/graph/");
+    await page.goBack();
+    await expect(all).toBeChecked();
+    await expect(page.getByRole("region", { name: /Results of Demo space|Résultats de Demo space/ })).toBeVisible();
+    // typing keeps `spaces`
+    const field = page.getByRole("main").getByRole("combobox");
+    await field.fill("alpha beta");
+    await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("alpha beta");
+    expect(new URL(page.url()).searchParams.get("spaces")).toBe("all");
+    // a chip removed (a validated change of the query) keeps it too
+    await field.fill("alpha type:Concept");
+    await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("alpha type:Concept");
+    await page.getByRole("heading", { level: 1 }).click(); // the suggestions step aside
+    await page.getByRole("main").getByRole("button", { name: /Remove|Retirer/ }).first().click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("alpha");
+    expect(new URL(page.url()).searchParams.get("spaces")).toBe("all");
+    // picked spaces: names in the address, the unknown ones dropped silently
+    await page.goto("/s/demo/search/?q=alpha&spaces=ro,ghost,carnet");
+    await expect(scope(page).getByRole("radio", { name: /Choose the spaces|Choisir les espaces/ })).toBeChecked();
+    await expect(scope(page).getByRole("checkbox", { name: /Carnet personnel/ })).toBeChecked();
+    await expect(scope(page).getByRole("checkbox", { name: /Famille/ })).toBeChecked();
+    await expect.poll(() => m.searches.at(-1)).toBe("/api/search?q=alpha&spaces=ro,carnet&limit=50");
+    // this space: nothing written
+    await scope(page).getByRole("radio", { name: /This space|Cet espace/ }).check();
+    await expect.poll(() => new URL(page.url()).searchParams.has("spaces")).toBe(false);
+    expect(new URL(page.url()).searchParams.get("q")).toBe("alpha");
+  });
+
+  test("ticking boxes is not one request each", async ({ page }) => {
+    const m = newMock({ across });
+    await mount(page, m);
+    await page.goto("/s/demo/search/?q=alpha&spaces=carnet");
+    await expect.poll(() => m.searches.length).toBe(1);
+    // three boxes ticked within one gesture: one request, for the three
+    await scope(page).locator("input[type=checkbox]").evaluateAll((els) => els.forEach((e) => { if (!(e as HTMLInputElement).checked) (e as HTMLInputElement).click(); }));
+    await expect.poll(() => m.searches.at(-1)).toBe("/api/search?q=alpha&spaces=carnet,demo,ro,open&limit=50");
+    expect(m.searches.length).toBe(2);
+  });
+
+  test("a hit opens with the query, and its \"back to the results\" returns to the search with query and scope", async ({ page }) => {
+    const m = newMock({ across: { spaces: ["demo", "carnet"], hits: [{ space: "carnet", id: "concepts/alpha", title: "Alpha concept", type: "Concept", extract: "The first alpha concept", match: "both" }] } });
+    await mount(page, m);
+    await page.goto("/s/demo/search/?q=alpha&spaces=all");
+    await page.getByRole("region", { name: /Results of Carnet personnel|Résultats de Carnet personnel/ }).getByRole("link", { name: "Alpha concept" }).click();
+    await expect(page).toHaveURL(/\/s\/carnet\/wiki\/concepts\/alpha\/\?q=alpha&back=/);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Alpha concept");
+    await expect(page.locator("mark[data-hit]").first()).toBeVisible();
+    await page.getByRole("link", { name: /Back to the results|Retour aux résultats/ }).click();
+    await expect(page).toHaveURL("/s/demo/search/?q=alpha&spaces=all");
+    await expect(scope(page).getByRole("radio", { name: /All my spaces|Tous mes espaces/ })).toBeChecked();
+    await expect(page.getByRole("main").getByRole("combobox")).toHaveValue("alpha");
+  });
+
+  for (const back of ["//evil.example/x", "https://evil.example/", "/etc/passwd", "/\\evil.example", "javascript:alert(1)"]) {
+    test(`an invalid return address is ignored: ${back}`, async ({ page }) => {
+      await mount(page, newMock());
+      await page.goto(`/s/demo/wiki/concepts/alpha/?q=alpha&back=${encodeURIComponent(back)}`);
+      await expect(page.locator("mark[data-hit]").first()).toBeVisible();
+      await expect(page.getByRole("link", { name: /Back to the results|Retour aux résultats/ })).toHaveAttribute("href", /^\/s\/demo\/search\/\?q=alpha$/);
+    });
+  }
+
+  test("the rows are those of this space: trust and the way it was found; a failure keeps text and scope and can be retried or left", async ({ page }) => {
+    let failing = true;
+    const m = newMock({ across: { spaces: ["demo", "carnet"], hits: [
+      { space: "demo", id: "concepts/alpha", title: "Alpha concept", type: "Concept", extract: "The first alpha concept", match: "lexical", status: "deprecated" },
+      { space: "carnet", id: "journal/x", title: "Journal alpha", type: "Source", extract: "A note about alpha", match: "semantic" },
+    ] } });
+    await mount(page, m);
+    await page.route("**/api/search?*", (r) => (failing ? r.fulfill({ status: 500, contentType: "application/json", body: "{}" }) : r.fallback()));
+    await page.goto("/s/demo/search/?q=alpha&spaces=carnet,ro");
+    const alert = page.getByRole("alert").filter({ hasText: /search across spaces failed|recherche dans les espaces a échoué/ });
+    await expect(alert).toBeVisible();
+    await expect(page.getByRole("main").getByRole("combobox")).toHaveValue("alpha");
+    failing = false;
+    await alert.getByRole("button", { name: /Retry|Réessayer/ }).click();
+    const demo = page.getByRole("region", { name: /Results of Demo space|Résultats de Demo space/ }), carnet = page.getByRole("region", { name: /Results of Carnet personnel|Résultats de Carnet personnel/ });
+    await expect(demo).toContainText("deprecated");
+    await expect(carnet).toContainText(/by meaning|par le sens/);
+    await expect(carnet).toContainText("Source");
+    await expect(scope(page).getByRole("checkbox", { name: /Carnet personnel/ })).toBeChecked(); // same scope, same text
+    await expect(page.getByText(/limited to the first|limitée aux/)).toHaveCount(0);
+    // failing again, then back to this space: its own results, no `spaces` in the address
+    failing = true;
+    await scope(page).getByRole("checkbox", { name: /Famille/ }).uncheck();
+    await expect(alert).toBeVisible();
+    await alert.getByRole("button", { name: /Search this space only|Chercher dans cet espace seulement/ }).click();
+    await expect(scope(page).getByRole("radio", { name: /This space|Cet espace/ })).toBeChecked();
+    await expect(page.getByRole("link", { name: /Alpha concept/ }).first()).toBeVisible();
+    await expect.poll(() => new URL(page.url()).searchParams.has("spaces")).toBe(false);
+  });
+
+  test("zero hits is not a failure; a full list says it is limited", async ({ page }) => {
+    const m = newMock({ across: { spaces: ["demo"], hits: [] } });
+    await mount(page, m);
+    await page.goto("/s/demo/search/?q=alpha&spaces=all");
+    await expect(page.getByText(/No page matches this search in these spaces|Aucune page ne correspond à cette recherche dans ces espaces/)).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    const full = Array.from({ length: 50 }, (_, i) => ({ space: "demo", id: `concepts/alpha-${i}`, title: `Alpha ${i}`, type: "Concept", extract: "alpha", match: "lexical" }));
+    m.across = { spaces: ["demo"], hits: full };
+    await page.goto("/s/demo/search/?q=alpha&spaces=all");
+    await expect(page.getByText(/limited to the first 50|limitée aux 50 premiers/)).toBeVisible();
+  });
+
+  test("Ask the assistant hands over the question and the scope of the search, and sends nothing; the assistant's scope is its own afterwards", async ({ page }) => {
+    const m = newMock({ across });
+    await mount(page, m);
+    await page.goto("/s/demo/search/?q=alpha&spaces=carnet,ro");
+    await expect(page.locator("#assistant-toggle")).toBeVisible();
+    await page.getByRole("main").getByRole("button", { name: /Ask the assistant|Demander à l'assistant/ }).click();
+    const panel = page.locator("#assistant-panel");
+    await expect(panel.locator("#assistant-q")).toHaveValue("alpha");
+    await expect(panel.getByRole("radio", { name: /Choose the spaces|Choisir les espaces/ })).toBeChecked();
+    await expect(panel.getByRole("checkbox", { name: /Carnet personnel/ })).toBeChecked();
+    await expect(panel.getByRole("checkbox", { name: /Famille/ })).toBeChecked();
+    await expect(panel.getByRole("checkbox", { name: /Demo space/ })).not.toBeChecked();
+    expect(m.asks).toEqual([]);
+    // the assistant's scope changes on its own: the search keeps its own
+    await panel.getByRole("radio", { name: /All my spaces|Tous mes espaces/ }).check();
+    await expect(scope(page).getByRole("radio", { name: /Choose the spaces|Choisir les espaces/ })).toBeChecked();
+    expect(m.asks).toEqual([]);
   });
 
   test("a visitor with one space to choose from has no control", async ({ page }) => {

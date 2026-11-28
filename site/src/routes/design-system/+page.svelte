@@ -34,6 +34,8 @@
 	import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
 	import * as Tabs from "#lib/components/ui/tabs/index.js";
 	import * as Dialog from "#lib/components/ui/dialog/index.js";
+	import { StatusMessage } from "#lib/components/ui/status-message/index.js";
+	import { StatePanel } from "#lib/components/ui/state-panel/index.js";
 
 	// ---- colours -------------------------------------------------------------------------------------------------
 	// tokens.css only scopes the dark palette on :root, so the dark panel cannot be a plain wrapper: both panels set
@@ -504,6 +506,25 @@
 				<span class={cap}>{@render rich(t("ds.chip.hint"))}</span>
 			</div>
 			<Breadcrumb type="Concept" title={ROWS[0].title} />
+		</div>
+
+		<h3 id="c-state" class={h3}>Status message, State panel</h3>
+		<div class="grid gap-4 md:grid-cols-2">
+			<div class="{box} flex flex-col gap-3">
+				<StatusMessage live={false}>{t("ds.status.muted")}</StatusMessage>
+				<StatusMessage live={false} busy>{t("ds.status.loading")}</StatusMessage>
+				<StatusMessage live={false} tone="error"><Icon name="error" size={16} />{t("ds.status.error")}
+					{#snippet actions()}<Button size="xs" variant="outline"><Icon name="retry" size={16} />{t("ds.status.retry")}</Button>{/snippet}
+				</StatusMessage>
+			</div>
+			<div class="flex flex-col gap-4">
+				<StatePanel tone="empty" title={t("ds.panel.empty")}>{t("ds.panel.emptyBody")}</StatePanel>
+				<StatePanel tone="error" title={t("ds.panel.error")}>
+					{t("ds.panel.errorBody")}
+					{#snippet actions()}<Button size="xs" variant="outline"><Icon name="retry" size={16} />{t("ds.status.retry")}</Button><Button size="xs" variant="ghost">{t("ds.panel.here")}</Button>{/snippet}
+				</StatePanel>
+				<StatePanel tone="loading" title={t("ds.panel.loading")} />
+			</div>
 		</div>
 
 		<h3 id="c-row" class={h3}>Result row</h3>

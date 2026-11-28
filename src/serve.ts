@@ -885,10 +885,10 @@ export async function serve(root: string, o: ServeOpts) {
     const targets = await scopeOf(req, every ? "all" : names);
     if (targets instanceof Response) return targets;
     const lists = await Promise.all(targets.map(async (space) => {
-      try { return { space, hits: ((await searchSite(spaceRoot(root, space), q, { limit })).body.hits ?? []) as SearchHit[] }; }
+      try { return { space, hits: ((await searchSite(spaceRoot(root, space), q, { limit, trust: true })).body.hits ?? []) as SearchHit[] }; }
       catch (e) { say(`search in ${space}: ${(e as Error).message}`); return { space, hits: [] as SearchHit[] }; } // one broken space does not hide the others
     }));
-    const hits = fuseSpaces(lists, limit).map(({ space, id, title, type, extract, match }) => ({ space, id, title, type, extract, match }));
+    const hits = fuseSpaces(lists, limit).map(({ space, id, title, type, extract, match, status, verified, needsReview }) => ({ space, id, title, type, extract, match, status, verified, needsReview }));
     return Response.json({ hits, spaces: targets }, { headers: noStore });
   };
 

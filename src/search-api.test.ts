@@ -127,6 +127,20 @@ test("free text: what the query looks for, without operators, exclusions and gro
   expect(plainText("# T\n\nUn **chat** & [lien](/x) <b>gras</b>\n")).toBe("T Un chat & lien gras");
 });
 
+test("trust (the search across spaces): status, and review state when the space reviews; nothing more unless asked", async () => {
+  const root = await wiki();
+  const plain = ((await searchSite(root, "chat")).body.hits as SearchHit[]);
+  expect(plain.every((h) => !("status" in h) && !("verified" in h))).toBe(true);
+  const hits = ((await searchSite(root, "chat", { trust: true })).body.hits as SearchHit[]);
+  expect(hits.find((h) => h.id === "concepts/chat")).toMatchObject({ status: "stable", verified: true, needsReview: false });
+  expect(hits.find((h) => h.id === "concepts/chien")).toMatchObject({ status: "draft", verified: false });
+  // a space that does not review its pages says nothing of review (a row must not claim "never reviewed" there)
+  const open = await wiki({ review: false });
+  const none = ((await searchSite(open, "chat", { trust: true })).body.hits as SearchHit[]);
+  expect(none.length).toBeGreaterThan(0);
+  expect(none.every((h) => typeof h.status === "string" && !("verified" in h) && !("needsReview" in h))).toBe(true);
+});
+
 test("limit: 20 by default, never more than 50, one result per page, extract in plain text", async () => {
   const root = await wiki();
   for (let i = 0; i < 60; i++) writeFileSync(join(root, `wiki/concepts/m${i}.md`), page({ type: "Concept", title: `Matou ${i}`, description: "d", tags: [], status: "stable" }, "Le matou ronronne."));

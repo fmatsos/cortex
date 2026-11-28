@@ -15,6 +15,7 @@
 	 * (status, review, partial source), description and found passage. `verified` and `needsReview` are optional: a list
 	 * that does not know them shows nothing rather than false information.
 	 * `compact`: palette form (one line, truncated excerpts, no link or button: the option carries the action).
+	 * `space`: the space the page lives in (a search across spaces); `reload`: the link leaves this site (another space: a full page load).
 	 * `note`: a discreet label on how the page was found ("by meaning"), only when it helps; never a raw score.
 	 * `titleHtml`, `descriptionHtml`, `snippetHtml`: HTML already escaped by the engine (<mark> highlighting). They are the only
 	 * values rendered as HTML: the page's own `description` and `title` (front matter, written by anyone) are always plain text.
@@ -22,10 +23,10 @@
 	 */
 	type RowDoc = { id: string; type: string; title: string; description?: string; status?: string; verified?: boolean; needsReview?: boolean; partial?: boolean };
 	let {
-		doc, href, titleHtml, descriptionHtml, snippetHtml, compact = false, selected = false, showFav = false, showType = true, note, onopen,
+		doc, href, titleHtml, descriptionHtml, snippetHtml, compact = false, selected = false, showFav = false, showType = true, note, space, reload = false, onopen,
 	}: {
 		doc: RowDoc; href?: string; titleHtml?: string; descriptionHtml?: string; snippetHtml?: string;
-		compact?: boolean; selected?: boolean; showFav?: boolean; showType?: boolean; note?: string; onopen?: () => void;
+		compact?: boolean; selected?: boolean; showFav?: boolean; showType?: boolean; note?: string; space?: string; reload?: boolean; onopen?: () => void;
 	} = $props();
 	const fav = $derived(favs.has(doc.id));
 	const showStatus = $derived(!!doc.status && doc.status !== "stable");
@@ -84,7 +85,7 @@
 	<div class="flex items-start gap-2">
 		<div class="min-w-0 max-w-[80ch] flex-1">
 			<div class="text-base">
-				{#if href}<a {href} lang={contentLang} data-row-action="open" class="text-link link-content font-medium underline-offset-4 hover:underline" onclick={onopen}>{@render title()}</a>{:else}<span lang={contentLang} class="font-medium">{@render title()}</span>{/if}
+				{#if href}<a {href} lang={contentLang} data-row-action="open" data-sveltekit-reload={reload ? "" : undefined} class="text-link link-content font-medium underline-offset-4 hover:underline" onclick={onopen}>{@render title()}</a>{:else}<span lang={contentLang} class="font-medium">{@render title()}</span>{/if}
 			</div>
 			<!-- showType=false in a list already grouped by type (home columns); line hidden if empty -->
 			<div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">

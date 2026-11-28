@@ -787,7 +787,8 @@ test("GET /api/search?spaces=…: each space the visitor may see is searched and
   // a signed-in person: every space they may see, ranked together, each hit says where it comes from
   const all = await find("spaces=all", ada.cookie);
   expect([all.status, all.body.spaces?.sort(), spacesOf(all.body)]).toEqual([200, ["open", "priv", "second"], ["open", "priv", "second"]]);
-  expect(all.body.hits![0]).toMatchObject({ id: expect.stringMatching(/^concepts\//), type: "Concept", title: expect.stringContaining("zebracorn") });
+  expect(all.body.hits![0]).toMatchObject({ id: expect.stringMatching(/^concepts\//), type: "Concept", title: expect.stringContaining("zebracorn"), status: "stable" }); // the row's trust: the page's status (no review in these spaces: no `verified`)
+  expect(all.body.hits![0]).not.toHaveProperty("verified");
   expect(JSON.stringify(all.body)).not.toContain("score");
   // the same request from someone who may not see the private space: it is not there, and nothing says it was asked for
   const bobAll = await find("spaces=all", bob.cookie);

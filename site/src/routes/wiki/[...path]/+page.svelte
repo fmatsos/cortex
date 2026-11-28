@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { features } from "#lib/features.js";
 	import { afterNavigate } from "$app/navigation";
+	import { siteBase } from "#lib/links.js";
+	import { rootOf, safeBack } from "#lib/search-context.js";
 	import { Badge } from "#lib/components/ui/badge/index.js";
 	import Breadcrumb from "#lib/components/breadcrumb.svelte";
 	import CitationPreview from "#lib/components/citation-preview.svelte";
@@ -70,11 +72,13 @@
 	});
 
 	// Search context: `?q=` is only readable in the browser (prerendered pages); we also know whether we come from the results
-	let q = $state(""), fromSearch = $state(false), pathSlug = $state(""); // pathSlug: `?path=` names the reading path the page is read in
+	let q = $state(""), fromSearch = $state(false), pathSlug = $state(""), back = $state<string>(); // pathSlug: `?path=` names the reading path the page is read in
 	let body = $state<HTMLElement>();
 	afterNavigate((nav) => {
 		q = nav.to?.url.searchParams.get("q") ?? "";
 		pathSlug = nav.to?.url.searchParams.get("path") ?? "";
+		// a result of a search across spaces names the search it comes from (`back=`): only a path of this server's spaces or of this site is followed
+		back = safeBack(nav.to?.url.searchParams.get("back"), [`${rootOf(siteBase())}/s/`, ...(siteBase() ? [`${siteBase()}/`] : [])]);
 		fromSearch = nav.type !== "enter" && !!nav.from?.url.pathname.replace(/\/$/, "").endsWith("/search");
 	});
 </script>
@@ -119,7 +123,7 @@
 		{#if features.review}<ReviewQueue id={p.id} reviewed={!!reviewedHere[p.id]} />{/if}
 
 		<PathNav pageId={p.id} slug={pathSlug} full />
-		<ReadingHits container={body} {q} pageId={p.id} {fromSearch} />
+		<ReadingHits container={body} {q} pageId={p.id} {fromSearch} {back} />
 
 		<!-- delegation: only footnote-call links trigger `onBody` (Enter on a link also produces a click) -->
 		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

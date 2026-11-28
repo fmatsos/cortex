@@ -1,4 +1,6 @@
 import { parseRecent, pushRecent } from "./recent";
+import type { SearchContext } from "./search-context";
+import type { Scope } from "./space-search";
 import { storageKey } from "./storage";
 
 const KEY = storageKey("recent");
@@ -15,6 +17,12 @@ class SearchState {
 	 * on /search/. Typing never changes it, and the palette never sends it anywhere.
 	 */
 	validated = $state("");
+	/**
+	 * Where the search looks (a multi-space server): this space, all the visitor's, or the ones they picked. Part of the search, so it travels
+	 * with `q` in the address of /search/ (`spaces=`) and is restored from it. The assistant's own scope is another state (assistant.svelte.ts).
+	 */
+	scope = $state<Scope>("current");
+	picked = $state<string[]>([]);
 	/** Validated searches, most recent first (localStorage, specific to this browser). */
 	recent = $state<string[]>([]);
 	private input: HTMLInputElement | null = null;
@@ -27,6 +35,8 @@ class SearchState {
 		this.q = q;
 		this.validated = q.trim();
 	}
+	get context(): SearchContext { return { scope: this.scope, picked: [...this.picked] }; }
+	adopt(c: SearchContext) { this.scope = c.scope; this.picked = [...c.picked]; }
 	/** Registers the visible field; returns the unregistration (to call on unmount). */
 	register(el: HTMLInputElement) {
 		this.input = el;

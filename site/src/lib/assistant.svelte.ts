@@ -1,4 +1,5 @@
 import { spaceApi } from "./space";
+import type { SearchContext } from "./search-context";
 import type { Scope } from "./space-search";
 import { spaceKey } from "./storage";
 
@@ -111,10 +112,15 @@ class Assistant {
 
 	setOpen(open: boolean) { this.open = open; this.save(); }
 
-	/** Opens the panel with `question` as the draft, ready to confirm with Enter: never sent. Empty: opens, keeps the draft. */
-	prefill(question: string) {
+	/**
+	 * Opens the panel with `question` as the draft, ready to confirm with Enter: never sent. Empty: opens, keeps the draft.
+	 * `ctx`: the scope of the search the question comes from (an explicit handoff): the panel's scope control then shows it. It stays the
+	 * assistant's own afterwards, the visitor may change it.
+	 */
+	prefill(question: string, ctx?: SearchContext) {
 		const q = question.trim();
 		if (q) this.draft = q;
+		if (ctx) { this.scope = ctx.scope; this.picked = [...ctx.picked]; }
 		this.open = true;
 		this.focusSeq++;
 		this.save();

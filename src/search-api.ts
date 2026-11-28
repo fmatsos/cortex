@@ -35,6 +35,8 @@ export type SearchHit = {
   /** With the judge: the probability, 0 to 1, that the page answers what the query looks for; absent when it was not judged. */
   relevance?: number;
   group?: Group;
+  /** Only when asked (`trust`): what the site's result row shows of the page's reliability. `partial` is not here: it needs the raw sources of the space. */
+  status?: string; verified?: boolean; needsReview?: boolean;
 };
 export type SearchResult = { status: number; body: Record<string, unknown> };
 /** Why a judged search came back without ranking. */
@@ -127,6 +129,8 @@ export type SearchOpts = {
   judge?: boolean;
   /** Takes the one judged-search slot of the server: gives the function that frees it, or undefined when it is taken. */
   lock?: () => (() => void) | undefined;
+  /** Adds `status` and, when the space reviews its pages, `verified` and `needsReview` to each hit (already known from the front matter, which the search reads anyway). */
+  trust?: boolean;
 };
 
 /** Answer of `GET /api/search`. A failing search (broken cortex.json…) is a 500 with a message; the caller adds the headers. */
@@ -176,7 +180,10 @@ export async function searchSite(root: string, q: string, opts: SearchOpts = {})
     }
   }
 
-  const view = (f: Found): SearchHit => ({ id: pageId(f.page.path), path: f.page.path, title: doc(f.page).title, type: doc(f.page).type, extract: f.extract, match: f.match, score: f.score });
+  const view = (f: Found): SearchHit => {
+    const d = doc(f.page);
+    return { id: pageId(f.page.path), path: f.page.path, title: d.title, type: d.type, extract: f.extract, match: f.match, score: f.score, ...(opts.trust && { status: d.status, ...(features.review && { verified: d.verified, needsReview: d.needsReview }) }) };
+  };
   if (!opts.judge) return { status: 200, body: { hits: found.slice(0, limit).map(view), judged: false, ...(ignored && { ignored }) } };
   return rankByJudge(root, text, hasText(parsed) && !!text, found, limit, view, doc, opts.lock, ignored);
 }

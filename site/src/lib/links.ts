@@ -8,3 +8,6 @@ export const toPage = (id: string) => slash(resolve("/wiki/[...path]", { path: i
 // owner: a tag always leads to the search page filtered on it (`#tag` operator), never to a dead label
 export const toTag = (tag: string) => `${slash(resolve("/search"))}?q=${encodeURIComponent(`#${tag}`)}`;
 export const toRoute = (r: "/" | "/graph" | "/tags" | "/log" | "/search" | "/design-system" | "/account" | "/account/new" | "/account/settings" | "/review" | "/changes" | "/add" | "/help") => slash(resolve(r));
+
+/** Where this site is mounted (`/s/<space>` in a multi-space instance, "" otherwise): browser side only (relative links while prerendering). */
+export const siteBase = (): string => resolve("/").replace(/\/$/, "");
