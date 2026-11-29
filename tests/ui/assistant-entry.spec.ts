@@ -199,9 +199,9 @@ for (const width of [390, 320]) {
 test("without /api/ask (static host) no entry point to the assistant renders", async ({ page }) => {
   for (const path of ["/graph", "/", "/search"]) {
     await page.goto(path);
-    // a wide header's own field is mounted once the page has hydrated (a compact one has none): wait for it before taking the first field
-    if (path !== "/" && path !== "/search" && page.viewportSize()!.width >= 896) await expect(page.getByRole("banner").locator("input[role=combobox]")).toBeVisible();
-    const field = page.locator("input[role=combobox]").first();
+    // the header's field is in the prerendered page (hidden below 56rem): wait for hydration so that what is typed is not lost
+    await page.waitForFunction(() => "hydrated" in document.documentElement.dataset);
+    const field = page.locator("input[role=combobox]:visible").first(); // not the header's own where it is hidden (a phone)
     await field.fill("context");
     // the palette is open on the pages where it lists more than suggestions: it would carry the item
     if (path !== "/search") await expect(field).toHaveAttribute("aria-expanded", "true");

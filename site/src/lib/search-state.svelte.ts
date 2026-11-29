@@ -42,11 +42,12 @@ class SearchState {
 		this.input = el;
 		return () => { if (this.input === el) this.input = null; };
 	}
-	/** Gives the registered field the focus; false when none is on screen (the caller then goes to the search page). */
+	/** Gives the registered field the focus; false when none is on screen (not mounted, or hidden: the caller then goes to the search page). */
 	focus(): boolean {
-		if (!this.input) return false;
-		this.input.focus();
-		this.input.select();
+		const el = this.input;
+		if (!el || !(el.checkVisibility ? el.checkVisibility() : el.getClientRects().length > 0)) return false;
+		el.focus();
+		el.select();
 		return true;
 	}
 	/** To call once on the browser side (not at prerender). */

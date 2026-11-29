@@ -310,5 +310,5 @@ test("the notice is under the whole header and the dot never covers the space sw
   const header = (await page.getByRole("banner").boundingBox())!, box = (await updated(page).boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
   const field = page.getByRole("banner").locator("input[role=combobox]");
-  if (await field.count()) expect((await field.boundingBox())!.y + (await field.boundingBox())!.height).toBeLessThanOrEqual(box.y);
+  if (await field.isVisible()) expect((await field.boundingBox())!.y + (await field.boundingBox())!.height).toBeLessThanOrEqual(box.y);
 });

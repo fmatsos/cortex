@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./helpers";
 
-// The compact shell: the header is one row of 56 px on a phone and a tablet, with no search field (the bottom bar and the search page are the
+// The compact shell: the header is one row of 56 px on a phone and a tablet, with its search field hidden (the bottom bar and the search page are the
 // way in), and the breadcrumb of an article stays on one visual line whatever its title. Both measured at 320, 412 and 820 px.
 const LONG = "Un titre d'article vraiment très très long qui ne tiendrait jamais sur une seule ligne d'un téléphone et qui finit par une ellipse";
 const NO_SPACES = "Supercalifragilisticexpialidocious".repeat(6);
@@ -20,7 +20,7 @@ for (const width of [320, 412, 820]) {
   test.describe(`${width} px`, () => {
     test.use({ viewport: { width, height: 800 } });
 
-    test("the header is one row of about 56 px: the mark, the assistant and the preferences as 44 px buttons, no search field", async ({ page }) => {
+    test("the header is one row of about 56 px: the mark, the assistant and the preferences as 44 px buttons, search field hidden", async ({ page }) => {
       await withAssistant(page);
       await page.goto("/wiki/concepts/alpha/");
       const toggle = page.getByRole("button", { name: "Assistant", exact: true });
@@ -35,7 +35,7 @@ for (const width of [320, 412, 820]) {
       expect(mark!.x + mark!.width).toBeLessThanOrEqual(t!.x);
       expect(t!.x + t!.width).toBeLessThanOrEqual(p!.x);
       expect(p!.x + p!.width).toBeLessThanOrEqual(width);
-      await expect(header(page).getByRole("combobox")).toHaveCount(0);
+      await expect(header(page).getByRole("combobox")).toBeHidden(); // in the page, but not shown
       expect(await noHScroll(page)).toBe(true);
     });
 
@@ -118,7 +118,7 @@ for (const [width, onPage] of [[1440, true], [390, false]] as const) {
           await expect(header(page).locator("input[role=combobox]")).toBeFocused();
           await expect(header(page).locator("input[role=combobox]")).toHaveValue("alpha");
         } else {
-          await expect(header(page).locator("input[role=combobox]")).toHaveCount(0);
+          await expect(header(page).locator("input[role=combobox]")).toBeHidden();
           await expect(page).toHaveURL(/\/search\/\?q=alpha$/);
           await expect(page.locator("main input[role=combobox]")).toBeFocused();
           await expect(page.locator("main input[role=combobox]")).toHaveValue("alpha");
@@ -127,3 +127,59 @@ for (const [width, onPage] of [[1440, true], [390, false]] as const) {
     }
   });
 }
+
+// The header's field is part of the first paint (no pop-in after hydration): it is in the prerendered HTML, shown from 56rem of the header's
+// width and hidden below, except while it has the focus (it never disappears under the typist).
+const field = (page: Page) => header(page).locator("input[role=combobox]");
+const hydrated = (page: Page) => page.waitForFunction(() => "hydrated" in document.documentElement.dataset);
+
+test.describe("header search field: first paint and focus", () => {
+  test("it is in the prerendered HTML, before any script runs, visible on a wide page and hidden on a phone", async ({ browser }) => {
+    for (const [width, visible] of [[1440, true], [390, false]] as const) {
+      const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width, height: 800 } });
+      const page = await context.newPage();
+      await page.goto("/wiki/concepts/alpha/");
+      await expect(field(page)).toHaveCount(1);
+      if (visible) await expect(field(page)).toBeVisible(); else await expect(field(page)).toBeHidden();
+      await context.close();
+    }
+  });
+
+  test("it does not move when the page hydrates", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await page.goto("/wiki/concepts/alpha/");
+    const before = await field(page).boundingBox();
+    await hydrated(page);
+    const after = await field(page).boundingBox();
+    expect(after).toEqual(before);
+  });
+
+  test("it stays, with its text and focus, when the header narrows under it, and hides once it loses the focus", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await page.goto("/wiki/concepts/alpha/");
+    await hydrated(page);
+    await field(page).click();
+    await field(page).fill("alp");
+    await expect(field(page)).toBeFocused();
+    await page.setViewportSize({ width: 700, height: 800 });
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toBeVisible();
+    await expect(field(page)).toHaveValue("alp");
+    await page.keyboard.type("ha");
+    await expect(field(page)).toHaveValue("alpha");
+    // the row neither wraps nor leaves the viewport, and the suggestions still hang under the header
+    const [head, box] = await Promise.all([header(page).boundingBox(), field(page).boundingBox()]);
+    expect(head!.height, "still one row").toBeLessThanOrEqual(58);
+    expect(box!.x + box!.width, "inside the viewport").toBeLessThanOrEqual(700);
+    expect(await noHScroll(page)).toBe(true);
+    const panel = page.getByRole("listbox");
+    await expect(panel).toBeVisible();
+    const p = (await panel.boundingBox())!;
+    expect(p.y, "under the header").toBeGreaterThanOrEqual(head!.y + head!.height - 1);
+    expect(p.x + p.width, "inside the viewport").toBeLessThanOrEqual(700 + 0.5);
+    await page.keyboard.press("Escape");
+    await field(page).blur();
+    await expect(field(page)).toBeHidden();
+    expect(await noHScroll(page)).toBe(true);
+  });
+});
