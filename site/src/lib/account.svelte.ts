@@ -1,13 +1,16 @@
 import { untrack } from "svelte";
-import { replaceState } from "$app/navigation";
+import { goto, replaceState } from "$app/navigation";
+import { resolve } from "$app/paths";
 import { page } from "$app/state";
 import { api, ApiError } from "./api";
+import { apiHeaders, clearToken, listenForSignIn, signIn, type SignInResult } from "./app-auth";
 import { favs } from "./favs.svelte";
 import { lang } from "./lang.svelte";
 import { reading } from "./reading.svelte";
 import { favsKey, joinServer, plan, prefsKey, prefsOf, stateKey, toBody, type SyncState } from "./sync-state";
 import { spaceApi, spacePrefix } from "./space";
-import { apiCredentials, apiUrl } from "./server-url";
+import { spaces } from "./spaces.svelte";
+import { apiCredentials, apiUrl, isNativeApp, serverBase } from "./server-url";
 import { theme } from "./theme.svelte";
 
 /**
@@ -75,12 +78,13 @@ class Account {
 	async init() {
 		if (this.started) return;
 		this.started = true;
+		if (isNativeApp()) listenForSignIn((r) => void this.signedInByApp(r));
 		try {
 			const r = await api<{ providers?: unknown }>("/api/auth/methods");
 			this.methods = Array.isArray(r.providers) ? r.providers.filter(isProvider) : [];
 		} catch { /* a static site answers 404, a server out of reach nothing: no account elements */ }
 		if (this.methods.length) {
-			try { this.me = asMe(await api("/api/me")); } catch { /* 401: signed out */ }
+			try { this.me = asMe(await api("/api/me")); } catch (e) { if (e instanceof ApiError && e.status === 401) this.expire(); } // 401: signed out, and a token the server dropped goes
 		}
 		this.ready = true;
 		if (this.me) void this.startSync();
@@ -96,21 +100,36 @@ class Account {
 	}
 	dismissNotice() { this.notice = null; }
 
-	/** Leaves for the provider; the server brings the visitor back to the page they are on. */
+	/** Leaves for the provider; the server brings the visitor back to the page they are on. In the app the system browser does it and the result comes back through `signedInByApp`. */
 	signIn(provider: string) {
+		if (isNativeApp()) {
+			if (!serverBase()) void goto(resolve("/server")); // no instance chosen yet: the page that asks for it
+			else void signIn(provider).then((started) => { if (!started) this.notice = "error"; });
+			return;
+		}
 		const here = new URL(location.href);
 		here.searchParams.delete("auth");
 		location.assign(apiUrl(`/api/auth/login/${encodeURIComponent(provider)}?return=${encodeURIComponent(here.pathname + here.search + here.hash)}`));
 	}
 
+	/** The end of a sign-in of the app (the token is stored when it worked): the account and the spaces are read again, no reload. */
+	private async signedInByApp(r: SignInResult) {
+		if (!r.ok) { this.notice = r.error; return; }
+		this.notice = null;
+		try { this.me = asMe(await api("/api/me")); } catch (e) { if (e instanceof ApiError && e.status === 401) this.expire(); }
+		if (this.me) { void this.startSync(); void spaces.load(); }
+	}
+
 	async signOut() {
 		await this.flush();
 		try { await api("/api/auth/logout", { method: "POST" }); } catch { /* the reload below shows what the server says */ }
+		clearToken();
 		location.reload();
 	}
 
 	/** The server no longer knows the session (a 401 on any account call): back to signed out, local preferences only. */
 	expire() {
+		clearToken(); // the app's token is no longer good
 		this.me = null;
 		this.stopSync();
 	}
@@ -129,7 +148,7 @@ class Account {
 		try {
 			server = await api(STATE);
 			if (apart()) spaceState = await api(spaceApi(STATE));
-		} catch (e) { if (e instanceof ApiError && e.status === 401) this.me = null; return; }
+		} catch (e) { if (e instanceof ApiError && e.status === 401) this.expire(); return; }
 		const { apply, push } = plan(collectLocal(), apart() ? joinServer(server, spaceState) : server);
 		this.base = server;
 		this.spaceBase = spaceState;
@@ -167,12 +186,12 @@ class Account {
 		if (!this.me) return;
 		const state = collectLocal(), key = stateKey(state);
 		if (key === this.lastSent) return;
-		const put = (url: string, body: unknown) => fetch(apiUrl(url), { method: "PUT", credentials: apiCredentials(), headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: leaving });
+		const put = (url: string, body: unknown) => fetch(apiUrl(url), { method: "PUT", credentials: apiCredentials(), headers: apiHeaders({ "content-type": "application/json" }), body: JSON.stringify(body), keepalive: leaving });
 		try {
 			if (!apart()) {
 				const body = toBody(this.base, state);
 				await put(STATE, body).then((r) => {
-					if (r.status === 401) { this.me = null; this.stopSync(); } // the session ended: back to local only
+					if (r.status === 401) this.expire(); // the session ended: back to local only
 					else if (r.ok) { this.lastSent = key; this.base = body; }
 				});
 				return;
@@ -182,12 +201,12 @@ class Account {
 			const prefs = prefsKey(state), favs = favsKey(state);
 			if (prefs !== this.lastPrefs) {
 				const body = toBody(this.base, prefsOf(state)), r = await put(STATE, body);
-				if (r.status === 401) { this.me = null; this.stopSync(); return; }
+				if (r.status === 401) { this.expire(); return; }
 				if (r.ok) { this.lastPrefs = prefs; this.base = body; } else ok = false;
 			}
 			if (favs !== this.lastFavs) {
 				const body = toBody(this.spaceBase, { favs: state.favs }), r = await put(spaceApi(STATE), body);
-				if (r.status === 401) { this.me = null; this.stopSync(); return; }
+				if (r.status === 401) { this.expire(); return; }
 				if (r.ok) { this.lastFavs = favs; this.spaceBase = body; } else ok = false;
 			}
 			if (ok) this.lastSent = key;

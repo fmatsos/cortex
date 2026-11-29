@@ -6,6 +6,7 @@
 	import { Button } from "#lib/components/ui/button/index.js";
 	import { longDay } from "#lib/changes.js";
 	import { toPage, toRoute } from "#lib/links.js";
+	import { apiHeaders } from "#lib/app-auth.js";
 	import { apiCredentials } from "#lib/server-url.js";
 	import { spaceApi } from "#lib/space.js";
 	import { loadDone, queueHref, saveQueue } from "#lib/review-queue.js";
@@ -23,7 +24,7 @@
 
 	onMount(() => {
 		done = loadDone();
-		fetch(spaceApi("/api/verify"), { method: "HEAD", credentials: apiCredentials() }).then((r) => { probe = r.status === 204 ? "ok" : r.status === 409 ? "read-only" : "none"; }, () => {});
+		fetch(spaceApi("/api/verify"), { method: "HEAD", credentials: apiCredentials(), headers: apiHeaders() }).then((r) => { probe = r.status === 204 ? "ok" : r.status === 409 ? "read-only" : "none"; }, () => {});
 	});
 	// the article reached from here offers the next page of this very list
 	$effect(() => saveQueue(pending.map(({ id, title }) => ({ id, title }))));

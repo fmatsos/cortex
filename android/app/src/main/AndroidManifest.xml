@@ -22,6 +22,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- The return of the system browser after a sign-in (com.fmatsos.cortex://auth?code=...); singleTask above delivers it to the running app -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.fmatsos.cortex" android:host="auth" />
+            </intent-filter>
+
         </activity>
 
         <provider

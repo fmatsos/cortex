@@ -1,4 +1,5 @@
 import { spaceApi } from "./space";
+import { apiHeaders } from "./app-auth";
 import { apiCredentials } from "./server-url";
 import type { SearchContext } from "./search-context";
 import type { Scope } from "./space-search";
@@ -100,7 +101,7 @@ class Assistant {
 				this.saved = link && typeof link.id === "string" && typeof link.keys === "string" ? { id: link.id, title: String(link.title ?? ""), keys: link.keys, created_at: String(link.created_at ?? "") } : null;
 			}
 		} catch { /* storage unavailable */ }
-		fetch(spaceApi("/api/ask"), { method: "HEAD", credentials: apiCredentials() }).then((r) => {
+		fetch(spaceApi("/api/ask"), { method: "HEAD", credentials: apiCredentials(), headers: apiHeaders() }).then((r) => {
 			this.api = r.status === 204;
 			const n = Number(r.headers.get("x-ask-history-turns"));
 			this.historyTurns = Number.isInteger(n) && n > 0 ? n : null;
@@ -157,7 +158,7 @@ class Assistant {
 		};
 		void (async () => {
 			try {
-				const r = await fetch(spaceApi("/api/ask"), { method: "POST", credentials: apiCredentials(), headers: { "content-type": "application/json", accept: "application/x-ndjson, application/json" }, body: JSON.stringify({ q, history, ...(spaces && { spaces }) }), signal: ctl.signal });
+				const r = await fetch(spaceApi("/api/ask"), { method: "POST", credentials: apiCredentials(), headers: apiHeaders({ "content-type": "application/json", accept: "application/x-ndjson, application/json" }), body: JSON.stringify({ q, history, ...(spaces && { spaces }) }), signal: ctl.signal });
 				if (!r.ok || !r.body || !r.headers.get("content-type")?.includes("application/x-ndjson")) {
 					const b = await r.json().catch(() => ({}));
 					return r.ok ? done(b) : settle({ error: spaces && r.status === 400 ? "scope" : askErrorKind(r.status) });

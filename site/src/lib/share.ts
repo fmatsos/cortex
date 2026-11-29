@@ -1,4 +1,5 @@
 import { spaceApi, spaceApiOf } from "./space";
+import { apiHeaders } from "./app-auth";
 import { apiCredentials } from "./server-url";
 
 /** The answer of the space's share route: `reason` is the server's own text (it answers in plain text: 400, 409 refused, 413 too big, 415 type), `status` 0 when it could not be reached. */
@@ -12,7 +13,7 @@ export type ShareResult = { ok: true } | { ok: false; status: number; reason: st
 export async function sendShare(body: Record<string, unknown> | FormData, to?: string): Promise<ShareResult> {
 	try {
 		const form = body instanceof FormData;
-		const r = await fetch(to ? spaceApiOf(to, "/share/api") : spaceApi("/share/api"), { method: "POST", credentials: apiCredentials(), headers: form ? undefined : { "content-type": "application/json" }, body: form ? body : JSON.stringify(body) });
+		const r = await fetch(to ? spaceApiOf(to, "/share/api") : spaceApi("/share/api"), { method: "POST", credentials: apiCredentials(), headers: apiHeaders(form ? {} : { "content-type": "application/json" }), body: form ? body : JSON.stringify(body) });
 		return r.ok ? { ok: true } : { ok: false, status: r.status, reason: (await r.text().catch(() => "")).trim() };
 	} catch { return { ok: false, status: 0, reason: "" }; }
 }
