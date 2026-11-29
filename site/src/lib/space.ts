@@ -1,3 +1,5 @@
+import { apiUrl } from "./server-url";
+
 /**
  * A `cortex serve` of several spaces mounts each space's site under `/s/<name>/`: the space's own APIs (ask, search, review,
  * build status) answer there, and what the browser keeps for one space (favorites, the open conversation, the offline copy's
@@ -9,6 +11,6 @@ export const spacePrefix = (): string => (typeof location === "undefined" ? "" :
 /** Name of the space the page belongs to ("" outside a multi-space server). */
 export const spaceName = (): string => spacePrefix().slice(3);
 /** URL of an API of the current space. */
-export const spaceApi = (path: string): string => spacePrefix() + path;
+export const spaceApi = (path: string): string => apiUrl(spacePrefix() + path);
 /** URL of an API of a named space (`/s/<name>/…`): the pages of one space reach another's, same origin. */
-export const spaceApiOf = (name: string, path: string): string => `/s/${name}${path}`;
+export const spaceApiOf = (name: string, path: string): string => apiUrl(`/s/${name}${path}`);

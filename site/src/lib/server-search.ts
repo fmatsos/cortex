@@ -1,5 +1,6 @@
 import { isEmpty, matches, parseQuery, type Parsed } from "./query";
 import { spaceApi } from "./space";
+import { apiCredentials } from "./server-url";
 import { rank, type Engine } from "./search-engine";
 import type { SearchDoc } from "./types";
 
@@ -36,7 +37,7 @@ let failedAt = 0;
 export function probe(fetcher: typeof fetch = fetch): Promise<boolean> {
 	if (probing) return probing;
 	if (Date.now() - failedAt < 30_000 && failedAt) return Promise.resolve(false);
-	const p = fetcher(api(), { method: "HEAD" }).then((r) => r.status === 204, () => { failedAt = Date.now(); probing = undefined; return false; });
+	const p = fetcher(api(), { method: "HEAD", credentials: apiCredentials() }).then((r) => r.status === 204, () => { failedAt = Date.now(); probing = undefined; return false; });
 	return (probing = p);
 }
 /** For tests. */
@@ -61,7 +62,7 @@ export class Busy extends Error {}
 
 async function call(q: string, judge: boolean, signal: AbortSignal, fetcher: typeof fetch): Promise<Judged> {
 	const url = `${api()}?q=${encodeURIComponent(q)}&limit=${SERVER_LIMIT}${judge ? "&judge=1" : ""}`;
-	const r = await fetcher(url, { signal, headers: { accept: "application/json" } });
+	const r = await fetcher(url, { signal, credentials: apiCredentials(), headers: { accept: "application/json" } });
 	if (r.status === 429) throw new Busy();
 	if (!r.ok) throw new Error(`HTTP ${r.status}`);
 	const b = (await r.json()) as Partial<Judged>;

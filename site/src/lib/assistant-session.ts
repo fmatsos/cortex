@@ -1,5 +1,6 @@
 import { ApiError } from "./api";
 import { spaceApi } from "./space";
+import { apiCredentials } from "./server-url";
 import { assistant, keysOf, type PageRef, type Segment, type SavedTurn, type Turn } from "./assistant.svelte";
 import { conversationActions, createConversation, getConversation, updateConversation, type Conversation } from "./conversations";
 import { conversationFilename, conversationMarkdown, normalizeTitle } from "./conversation-markdown";
@@ -75,7 +76,7 @@ const escape = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": 
 async function drawAll(mds: string[]): Promise<{ segments: Segment[]; refs?: PageRef[] }[]> {
 	const plain = (md: string): { segments: Segment[] } => ({ segments: [{ html: `<p class="whitespace-pre-wrap">${escape(md)}</p>` }] });
 	try {
-		const res = await fetch(spaceApi("/api/ask/render"), { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: mds }) });
+		const res = await fetch(spaceApi("/api/ask/render"), { method: "POST", credentials: apiCredentials(), headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: mds }) });
 		const body = (await res.json().catch(() => ({}))) as { answers?: { segments?: Segment[]; refs?: PageRef[] }[] };
 		if (!res.ok || !Array.isArray(body.answers) || body.answers.length !== mds.length) return mds.map(plain);
 		return body.answers.map((a, i) => (Array.isArray(a?.segments) ? { segments: a.segments, ...(Array.isArray(a.refs) ? { refs: a.refs } : {}) } : plain(mds[i]!)));

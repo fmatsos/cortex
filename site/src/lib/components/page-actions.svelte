@@ -5,6 +5,7 @@
 	import Icon from "#lib/components/icon.svelte";
 	import { graphFocus, shareUrl } from "#lib/article.js";
 	import { toRoute } from "#lib/links.js";
+	import { apiCredentials } from "#lib/server-url.js";
 	import { spaceApi } from "#lib/space.js";
 	import { t } from "#lib/i18n/index.js";
 
@@ -22,13 +23,13 @@
 	let probe = $state<"none" | "ok" | "read-only">("none"), reviewingId = $state<string | null>(null);
 	const api = $derived(probe === "ok");
 	const reviewing = $derived(reviewingId === id);
-	$effect(() => { fetch(spaceApi("/api/verify"), { method: "HEAD" }).then((r) => { probe = r.status === 204 ? "ok" : r.status === 409 ? "read-only" : "none"; }, () => {}); });
+	$effect(() => { fetch(spaceApi("/api/verify"), { method: "HEAD", credentials: apiCredentials() }).then((r) => { probe = r.status === 204 ? "ok" : r.status === 409 ? "read-only" : "none"; }, () => {}); });
 	const review = async () => {
 		const target = id;
 		reviewingId = target;
 		message = "";
 		try {
-			const r = await fetch(spaceApi("/api/verify"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: target }) });
+			const r = await fetch(spaceApi("/api/verify"), { method: "POST", credentials: apiCredentials(), headers: { "content-type": "application/json" }, body: JSON.stringify({ id: target }) });
 			const b = await r.json().catch(() => ({}));
 			if (!r.ok) throw new Error(b.error ?? r.statusText);
 			onreviewed?.({ id: target, by: b.by, at: new Date().toISOString() });

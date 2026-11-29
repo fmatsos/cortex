@@ -7,6 +7,7 @@ import { lang } from "./lang.svelte";
 import { reading } from "./reading.svelte";
 import { favsKey, joinServer, plan, prefsKey, prefsOf, stateKey, toBody, type SyncState } from "./sync-state";
 import { spaceApi, spacePrefix } from "./space";
+import { apiCredentials, apiUrl } from "./server-url";
 import { theme } from "./theme.svelte";
 
 /**
@@ -99,7 +100,7 @@ class Account {
 	signIn(provider: string) {
 		const here = new URL(location.href);
 		here.searchParams.delete("auth");
-		location.assign(`/api/auth/login/${encodeURIComponent(provider)}?return=${encodeURIComponent(here.pathname + here.search + here.hash)}`);
+		location.assign(apiUrl(`/api/auth/login/${encodeURIComponent(provider)}?return=${encodeURIComponent(here.pathname + here.search + here.hash)}`));
 	}
 
 	async signOut() {
@@ -166,7 +167,7 @@ class Account {
 		if (!this.me) return;
 		const state = collectLocal(), key = stateKey(state);
 		if (key === this.lastSent) return;
-		const put = (url: string, body: unknown) => fetch(url, { method: "PUT", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: leaving });
+		const put = (url: string, body: unknown) => fetch(apiUrl(url), { method: "PUT", credentials: apiCredentials(), headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: leaving });
 		try {
 			if (!apart()) {
 				const body = toBody(this.base, state);

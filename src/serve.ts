@@ -28,6 +28,7 @@ import { readOnlyMessage, readOnlyReason } from "./read-only";
 import { addedPaths, addSpace, archiveSpace, recordable, restoreSpace } from "./space";
 import { checkTitle, spaceAdmin } from "./space-admin";
 import { legacyWorker } from "./legacy-worker";
+import { appOrigin, isApiPath, preflight, versionRoute, withCors } from "./app-api";
 
 /**
  * `cortex serve`: the exported site, plus `POST /api/verify` (a human marks a page reviewed from the site). With
@@ -42,6 +43,7 @@ import { legacyWorker } from "./legacy-worker";
  * `GET /api/search`: the hybrid search with the site's operators, and with `judge=1` the judge's ranking (src/search-api.ts).
  * In a multi-space instance, `GET /api/search?q=…&spaces=a,b|all` at the root searches several spaces for a signed-in visitor (`searchAcross`).
  * `GET /api/status`: is the site being rebuilt (a build running or waiting), and how the last one ended; the site shows a small indicator.
+ * `GET /api/version`, and CORS on the API for the mobile app's origins only (src/app-api.ts).
  * `POST /api/compile`: compiles the space's pending sources now, one `cortex compile <id> --batch` child at a time, each committed (with
  * `sync`) and followed by a rebuild; `GET /api/compile` tells how far it is. For a signed-in member of the space, never an anonymous visitor.
  * User accounts (`auth` in cortex.json, src/account-api.ts): `/api/auth/*`, `/api/me*`, `/api/conversations*`, `/api/journeys*`,
@@ -202,10 +204,10 @@ async function agentAskSpaces(root: string, cfg: Config, question: string, histo
 
 export { commitAndPush, pullRebase };
 
-/** Same origin only (behind the proxy the scheme may differ, the host does not); `Origin: null` is cross-origin. */
+/** Same origin only (behind the proxy the scheme may differ, the host does not); `Origin: null` is cross-origin. The mobile app's origins pass (app-api.ts). */
 export function sameOrigin(h: Headers): boolean {
   const origin = h.get("origin");
-  if (!origin) return true;
+  if (!origin || appOrigin(h)) return true;
   try { return new URL(origin).host === (h.get("x-forwarded-host") ?? h.get("host")); } catch { return false; }
 }
 
@@ -520,7 +522,7 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
         if (req.method !== "GET") return new Response(null, { status: 405, headers });
         const judge = ["1", "true"].includes(url.searchParams.get("judge") ?? "");
         // the judge spends tokens: a page of another site must not start it (the answer stays unreadable to it, the cost does not)
-        if (judge && (req.headers.get("sec-fetch-site") === "cross-site" || !sameOrigin(req.headers))) return Response.json({ error: "cross-origin request refused" }, { status: 403, headers });
+        if (judge && ((req.headers.get("sec-fetch-site") === "cross-site" && !appOrigin(req.headers)) || !sameOrigin(req.headers))) return Response.json({ error: "cross-origin request refused" }, { status: 403, headers });
         if (judge) srv.timeout(req, 0); // up to `judge.search_candidates` calls outlast Bun's 10 s idle timeout
         try {
           const r = await searchSite(root, url.searchParams.get("q") ?? "", {
@@ -894,10 +896,7 @@ export async function serve(root: string, o: ServeOpts) {
 
   const admin = spaceAdmin({ root, say, store: accounts.store, userOf: accounts.userOf, sameOrigin, serial, sync: o.sync, unmount: async (name) => { const site = sites.get(name); sites.delete(name); await site?.halt(); }, rebuild: (name) => sites.get(name)?.rebuild() });
 
-  const server = Bun.serve({
-    port: o.port,
-    async fetch(req, srv) {
-      const url = new URL(req.url);
+  const handle = async (req: Request, srv: Server<undefined>, url: URL): Promise<Response> => {
       const account = await accounts(req);
       if (account) return account;
       if (!multi) return sites.get("")!.fetch(req, srv, url);
@@ -954,6 +953,15 @@ export async function serve(root: string, o: ServeOpts) {
         if (to) return new Response(null, { status: 301, headers: { location: `/s/${to}${url.pathname}${url.search}`, ...noStore } });
       }
       return notFound();
+  };
+  const server = Bun.serve({
+    port: o.port,
+    // the mobile app's WebView is another origin: CORS for its origins on the API (app-api.ts), and the version it checks before it signs in
+    async fetch(req, srv) {
+      const url = new URL(req.url), app = isApiPath(url.pathname) ? appOrigin(req.headers) : undefined;
+      if (app && req.method === "OPTIONS") return preflight(app);
+      const res = url.pathname === "/api/version" ? versionRoute(req) : await handle(req, srv, url);
+      return app ? withCors(res, app) : res;
     },
   });
   const where = multi ? ` (${sites.size} space${sites.size > 1 ? "s" : ""}: ${[...sites.keys()].join(", ")})` : "";
