@@ -37,8 +37,11 @@ create table if not exists space_state (
   user_id text not null references users(id) on delete cascade, space text not null, data text not null, updated_at integer not null, primary key (user_id, space));
 create table if not exists login_tx (
   id_hash text primary key, provider text not null, state text not null, nonce text not null, verifier text not null,
-  return_to text not null, public_url text not null, expires_at integer not null);
+  return_to text not null, public_url text not null, expires_at integer not null, app_challenge text);
 create index if not exists login_tx_expiry on login_tx(expires_at);
+create table if not exists app_codes (
+  code_hash text primary key, user_id text not null references users(id) on delete cascade, challenge text not null, expires_at integer not null);
+create index if not exists app_codes_expiry on app_codes(expires_at);
 create table if not exists spaces (
   name text primary key, visibility text not null check (visibility in ('open', 'private')), title text, archived_at integer, read_only integer not null default 0);
 create table if not exists space_members (
@@ -58,6 +61,7 @@ const MIGRATIONS = (db: Database) => {
       db.run("insert or ignore into spaces (name, visibility) select distinct space, 'private' from space_members");
     }
     for (const t of ["conversations", "journeys"]) if (!has(t, "space")) db.run(`alter table ${t} add column space text not null default ''`);
+    if (!has("login_tx", "app_challenge")) db.run("alter table login_tx add column app_challenge text");
   }).immediate();
   db.run("create index if not exists conversations_user_space on conversations(user_id, space, updated_at desc)");
   db.run("create index if not exists journeys_user_space on journeys(user_id, space, updated_at desc)");
@@ -121,27 +125,47 @@ export const deleteSession = (db: Database, tokenHash: string) => { db.query("de
 
 // ---- sign-in transactions (state, nonce and PKCE verifier of one login, bound to the browser by a short-lived cookie)
 
-export type LoginTx = { provider: string; state: string; nonce: string; verifier: string; return_to: string; public_url: string };
+/** `app_challenge`: set when the mobile app started this login (its PKCE challenge); the callback then answers the app with a code instead of a cookie. */
+export type LoginTx = { provider: string; state: string; nonce: string; verifier: string; return_to: string; public_url: string; app_challenge?: string | null };
 /** A flood of unfinished logins cannot grow the table without bound: beyond this many live rows, the oldest go. */
 const MAX_TX = 2000;
 export function createTx(db: Database, idHash: string, tx: LoginTx, now: number, ttlMs: number) {
-  db.query("insert into login_tx (id_hash, provider, state, nonce, verifier, return_to, public_url, expires_at) values ($idHash, $provider, $state, $nonce, $verifier, $return_to, $public_url, $expires)")
-    .run({ idHash, ...tx, expires: now + ttlMs });
+  db.query("insert into login_tx (id_hash, provider, state, nonce, verifier, return_to, public_url, app_challenge, expires_at) values ($idHash, $provider, $state, $nonce, $verifier, $return_to, $public_url, $app_challenge, $expires)")
+    .run({ idHash, ...tx, app_challenge: tx.app_challenge ?? null, expires: now + ttlMs });
   db.query("delete from login_tx where id_hash in (select id_hash from login_tx order by expires_at desc limit -1 offset $max)").run({ max: MAX_TX });
 }
 /** Takes a transaction (single use: it is deleted whatever happens next). */
 export function takeTx(db: Database, idHash: string, now: number): LoginTx | undefined {
-  const r = db.query("select provider, state, nonce, verifier, return_to, public_url, expires_at from login_tx where id_hash = $idHash").get({ idHash }) as (LoginTx & { expires_at: number }) | null;
+  const r = db.query("select provider, state, nonce, verifier, return_to, public_url, app_challenge, expires_at from login_tx where id_hash = $idHash").get({ idHash }) as (LoginTx & { expires_at: number }) | null;
   db.query("delete from login_tx where id_hash = $idHash").run({ idHash });
   if (!r || r.expires_at <= now) return;
   const { expires_at, ...tx } = r;
   return tx;
 }
 
-/** Expired sessions and transactions, dropped now and then (no timer: a request does it when the last purge is old). */
+// ---- the mobile app's authorization codes: what the callback hands the app instead of a cookie, exchanged once for a session (PKCE: the app proves it started the login)
+
+/** The base64url SHA-256 of a PKCE verifier: the S256 challenge. */
+export const pkceChallenge = (verifier: string) => new Bun.CryptoHasher("sha256").update(verifier).digest("base64url");
+/** What a challenge looks like (the base64url of 32 bytes). */
+export const isChallenge = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9_-]{43}$/.test(s);
+/** Beyond this many live codes the oldest go (a code is only issued after a successful sign-in, this is a backstop). */
+const MAX_CODES = 2000;
+export function createAppCode(db: Database, codeHash: string, userId: string, challenge: string, now: number, ttlMs: number) {
+  db.query("insert into app_codes (code_hash, user_id, challenge, expires_at) values ($codeHash, $userId, $challenge, $expires)").run({ codeHash, userId, challenge, expires: now + ttlMs });
+  db.query("delete from app_codes where code_hash in (select code_hash from app_codes order by expires_at desc limit -1 offset $max)").run({ max: MAX_CODES });
+}
+/** Takes a code (single use: the row is deleted by the same statement that reads it, whatever the caller decides next). */
+export function takeAppCode(db: Database, codeHash: string, now: number): { user_id: string; challenge: string } | undefined {
+  const r = db.query("delete from app_codes where code_hash = $codeHash returning user_id, challenge, expires_at").get({ codeHash }) as { user_id: string; challenge: string; expires_at: number } | null;
+  return r && r.expires_at > now ? { user_id: r.user_id, challenge: r.challenge } : undefined;
+}
+
+/** Expired sessions, transactions and app codes, dropped now and then (no timer: a request does it when the last purge is old). */
 export function purge(db: Database, now: number) {
   db.query("delete from sessions where expires_at <= $now").run({ now });
   db.query("delete from login_tx where expires_at <= $now").run({ now });
+  db.query("delete from app_codes where expires_at <= $now").run({ now });
 }
 
 // ---- spaces: how visible a space is, who belongs to it, and who may administer it.

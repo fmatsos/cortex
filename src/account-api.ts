@@ -1,7 +1,9 @@
 import type { Database } from "bun:sqlite";
 import type { Config } from "./config";
 import * as db from "./accounts";
-import { openAccounts, accountsFile, randomToken, sha256, type Turn, type User } from "./accounts";
+import { openAccounts, accountsFile, isChallenge, pkceChallenge, randomToken, sha256, type Turn, type User } from "./accounts";
+import { timingSafeEqual } from "node:crypto";
+import { appOrigin, bearerOf } from "./app-api";
 import { Refused, beginLogin, enabledProviders, finishLogin, publicOrigins, type Net, type Provider } from "./auth";
 
 /**
@@ -14,6 +16,10 @@ import { Refused, beginLogin, enabledProviders, finishLogin, publicOrigins, type
  * (Strict would drop it on the way back from the provider), Secure when the public URL it was opened through is https (the
  * request never decides it). The redirect URI and the post-login redirection come from `auth.public_urls`, never from `Host`
  * or the request's scheme. Every state-changing request needs an `Origin` that is one of those origins.
+ *
+ * The mobile app (another origin, no cookie) signs in with a PKCE-style flow on top of the same providers: it opens `/api/auth/login/<provider>?app_challenge=<c>`
+ * in the system browser, the callback answers `com.fmatsos.cortex://auth?code=<code>` (a fixed target, no cookie), and `POST /api/auth/app/token` turns the code and
+ * the verifier into a session token, sent back as `Authorization: Bearer <token>` (same sessions, same lifetime). A request with a Bearer never falls back to the cookie.
  */
 export type AccountDeps = {
   root: string;
@@ -30,6 +36,9 @@ export type AccountDeps = {
 export const SESSION_DAYS = 14;
 const DAY = 86_400_000;
 const TX_MS = 600_000;
+const APP_CODE_MS = 60_000;
+/** Where the callback sends the system browser back to the app. A constant: never built from a request. */
+const APP_REDIRECT = "com.fmatsos.cortex://auth";
 export const ACCOUNT_LIMITS = { turns: 200, chars: 1_000_000, title: 120, pagesPerTurn: 200, idLength: 300, route: 500, state: 64 * 1024, body: 8 * 1024 * 1024, perUser: 500 };
 
 const SESSION = "cortex_session", HOST_SESSION = "__Host-cortex_session", TX = "cortex_login", SECURE_TX = "__Secure-cortex_login";
@@ -41,6 +50,13 @@ const clearSession = (res: Response) => {
   return res;
 };
 const iso = (ms: number) => new Date(ms).toISOString();
+
+/** The session token of a request: the Bearer's (the app) when it carries an `Authorization: Bearer` header, and then never the cookie's (a bad Bearer is just not signed in); else the cookie's. Other schemes (a proxy's Basic) are ignored. */
+function sessionOf(h: Headers): { token?: string; bearer: boolean; host: boolean } {
+  if (/^bearer\b/i.test(h.get("authorization") ?? "")) return { token: bearerOf(h), bearer: true, host: false };
+  const jar = cookies(h);
+  return { token: jar[HOST_SESSION] ?? jar[SESSION], bearer: false, host: !!jar[HOST_SESSION] };
+}
 
 function cookies(h: Headers): Record<string, string> {
   const out: Record<string, string> = {};
@@ -140,10 +156,12 @@ export function accountRoute(d: AccountDeps): AccountRoute {
     const origins = publicOrigins(cfg.auth);
     const method = req.method === "HEAD" ? "GET" : req.method;
 
-    // every state-changing request of these routes: an Origin that is one of the site's
+    // every state-changing request of these routes: an Origin that is one of the site's, or the app's with a Bearer (a header a browser cannot be made to send cross-site);
+    // the token route has none yet: the code and the verifier it asks for are the proof
     if (method !== "GET") {
       const origin = req.headers.get("origin");
-      if (!origin || !origins.includes(origin)) return fail(403, "cross-origin request refused");
+      const fromApp = appOrigin(req.headers) !== undefined && (bearerOf(req.headers) !== undefined || (area === "auth" && a === "app" && b === "token"));
+      if (!origin || !(origins.includes(origin) || fromApp)) return fail(403, "cross-origin request refused");
     }
     if (area === "auth" && a === "methods" && !b && !extra.length) return method === "GET" ? json({ providers: providers.map((p) => ({ id: p.id, label: p.label })) }) : fail(405, "method not allowed");
 
@@ -155,21 +173,21 @@ export function accountRoute(d: AccountDeps): AccountRoute {
     if (area === "auth") return extra.length ? fail(404, "not found") : authRoute(req, method, a, b, { store, providers, origins, t });
 
     // from here on, a signed-in user
-    const jar = cookies(req.headers), session = jar[HOST_SESSION] ?? jar[SESSION];
+    const { token: session, bearer, host } = sessionOf(req.headers);
     const found = session ? db.sessionUser(store, sha256(session), t) : undefined;
     if (!found) return fail(401, "not signed in");
     const user = found.user;
     const headers: string[] = [];
     if (found.expiresAt - t < (SESSION_DAYS - 1) * DAY) { // sliding expiry, renewed at most once a day
       db.extendSession(store, sha256(session!), t + SESSION_DAYS * DAY);
-      headers.push(cookie(jar[HOST_SESSION] ? HOST_SESSION : SESSION, session!, { path: "/", maxAge: SESSION_DAYS * 86_400, secure: !!jar[HOST_SESSION] }));
+      if (!bearer) headers.push(cookie(host ? HOST_SESSION : SESSION, session!, { path: "/", maxAge: SESSION_DAYS * 86_400, secure: host }));
     }
     const res = extra.length ? fail(404, "not found") : await dataRoute(req, method, area, a, b, user, store, t, space);
     for (const c of headers) res.headers.append("set-cookie", c);
     return res;
   };
   const userOf = async (req: Request) => {
-    const jar = cookies(req.headers), session = jar[HOST_SESSION] ?? jar[SESSION];
+    const { token: session } = sessionOf(req.headers);
     try { return session ? db.sessionUser(open(), sha256(session), now())?.user : undefined; } catch { return undefined; }
   };
   const configured = async () => { try { return enabledProviders((await d.config()).auth, env).length > 0; } catch { return false; } };
@@ -181,9 +199,13 @@ export function accountRoute(d: AccountDeps): AccountRoute {
     const secureOf = (origin: string) => origin.startsWith("https:");
     const sessionNames = (secure: boolean) => ({ name: secure ? HOST_SESSION : SESSION, secure });
 
+    if (a === "app" && id === "token") {
+      if (method !== "POST") return fail(405, "method not allowed");
+      return appToken(req, store, t);
+    }
     if (a === "logout" && !id) {
       if (method !== "POST") return fail(405, "method not allowed");
-      const jar = cookies(req.headers), token = jar[HOST_SESSION] ?? jar[SESSION];
+      const { token } = sessionOf(req.headers);
       if (token) db.deleteSession(store, sha256(token));
       const res = json({ ok: true });
       return clearSession(res);
@@ -201,19 +223,28 @@ export function accountRoute(d: AccountDeps): AccountRoute {
       return res;
     };
 
+    // the app's flow ends on its own scheme, with a code or an error, never on a page of the site and never with a cookie
+    const toApp = (params: Record<string, string>, extra: string[] = []) => {
+      const res = new Response(null, { status: 302, headers: { location: `${APP_REDIRECT}?${new URLSearchParams(params)}`, "cache-control": "no-store" } });
+      for (const x of extra) res.headers.append("set-cookie", x);
+      return res;
+    };
+
     if (a === "login") {
-      const origin = pickOrigin(req, origins), ret = safeReturn(new URL(req.url).searchParams.get("return"), origin);
+      const query = new URL(req.url).searchParams, challenge = query.get("app_challenge") ?? undefined;
+      if (challenge !== undefined && !isChallenge(challenge)) return fail(400, "app_challenge must be the base64url SHA-256 of the verifier.");
+      const origin = pickOrigin(req, origins), ret = safeReturn(query.get("return"), origin);
       try {
         const begun = await beginLogin(p, origin + callbackPath, net);
         const token = randomToken();
-        db.createTx(store, sha256(token), { provider: p.id, state: begun.state, nonce: begun.nonce, verifier: begun.verifier, return_to: ret, public_url: origin }, t, TX_MS);
+        db.createTx(store, sha256(token), { provider: p.id, state: begun.state, nonce: begun.nonce, verifier: begun.verifier, return_to: ret, public_url: origin, app_challenge: challenge }, t, TX_MS);
         const secure = secureOf(origin);
         const res = new Response(null, { status: 302, headers: { location: begun.url, "cache-control": "no-store" } });
         res.headers.append("set-cookie", cookie(secure ? SECURE_TX : TX, token, { path: callbackPath, maxAge: TX_MS / 1000, secure }));
         return res;
       } catch (e) {
         d.say(`auth: ${p.id} login could not start: ${describe(e)}`);
-        return back(origin, ret, "error");
+        return challenge ? toApp({ error: "error" }) : back(origin, ret, "error");
       }
     }
 
@@ -221,10 +252,15 @@ export function accountRoute(d: AccountDeps): AccountRoute {
     const jar = cookies(req.headers), token = jar[SECURE_TX] ?? jar[TX];
     const tx = token ? db.takeTx(store, sha256(token), t) : undefined;
     const clearTx = [cookie(SECURE_TX, "", { path: callbackPath, maxAge: 0, secure: true }), cookie(TX, "", { path: callbackPath, maxAge: 0, secure: false })];
-    if (!tx || tx.provider !== p.id || !origins.includes(tx.public_url)) return back(pickOrigin(req, origins), "/", "error", clearTx);
+    if (!tx || tx.provider !== p.id || !origins.includes(tx.public_url)) return tx?.app_challenge ? toApp({ error: "error" }, clearTx) : back(pickOrigin(req, origins), "/", "error", clearTx);
     try {
       const who = await finishLogin(p, tx, new URL(req.url).searchParams, tx.public_url + callbackPath, net);
       const user = db.upsertUser(store, p.id, who.subject, who.name, who.email, t);
+      if (tx.app_challenge) { // the app: a short-lived single-use code, bound to its challenge; no session yet, no cookie, the cookie of this browser is left alone
+        const code = randomToken();
+        db.createAppCode(store, sha256(code), user.id, tx.app_challenge, t, APP_CODE_MS);
+        return toApp({ code }, clearTx);
+      }
       const old = jar[HOST_SESSION] ?? jar[SESSION];
       if (old) db.deleteSession(store, sha256(old));
       const sessionToken = randomToken(), { name, secure } = sessionNames(secureOf(tx.public_url));
@@ -232,8 +268,24 @@ export function accountRoute(d: AccountDeps): AccountRoute {
       return back(tx.public_url, tx.return_to, undefined, [...clearTx, cookie(name, sessionToken, { path: "/", maxAge: SESSION_DAYS * 86_400, secure })]);
     } catch (e) {
       d.say(e instanceof Refused ? `auth: ${p.id} sign-in refused: ${e.message}` : `auth: ${p.id} sign-in failed: ${describe(e)}`);
-      return back(tx.public_url, tx.return_to, e instanceof Refused ? "refused" : "error", clearTx);
+      const why = e instanceof Refused ? "refused" : "error";
+      return tx.app_challenge ? toApp({ error: why }, clearTx) : back(tx.public_url, tx.return_to, why, clearTx);
     }
+  }
+
+  /** `POST /api/auth/app/token` { code, verifier }: the code (single use, 60 s) and the verifier of the challenge it was issued for become a session, answered as a token. Whatever is wrong: the same 400. */
+  async function appToken(req: Request, store: Database, t: number): Promise<Response> {
+    const refuse = () => fail(400, "invalid or expired code");
+    const body = await readJson(req, 1024);
+    const { code, verifier } = ("error" in body || !body.ok || typeof body.ok !== "object" ? {} : body.ok) as Record<string, unknown>;
+    // deleted as soon as it is read, whatever the verifier says: a wrong guess burns the code
+    const taken = typeof code === "string" && code.length <= 200 ? db.takeAppCode(store, sha256(code), t) : undefined;
+    if (!taken || typeof verifier !== "string" || verifier.length < 43 || verifier.length > 128) return refuse();
+    const got = Buffer.from(pkceChallenge(verifier)), want = Buffer.from(taken.challenge);
+    if (got.length !== want.length || !timingSafeEqual(got, want)) return refuse();
+    const token = randomToken();
+    db.createSession(store, taken.user_id, sha256(token), t, SESSION_DAYS * DAY);
+    return json({ token, expires_at: iso(t + SESSION_DAYS * DAY) });
   }
 
   // ---- the signed-in routes

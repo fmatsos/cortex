@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ACCOUNT_LIMITS, SESSION_DAYS, accountRoute, safeReturn } from "./account-api";
-import { accountsFile, addSpaceMember, openAccounts, sha256 } from "./accounts";
+import { accountsFile, addSpaceMember, createAppCode, createTx, openAccounts, sha256, takeTx } from "./accounts";
 import { lintConfig, type Config } from "./config";
 import { serve } from "./serve";
 
@@ -701,6 +701,250 @@ test("the last owner of a space cannot delete their account (409, nothing delete
   addSpaceMember(w, "mine", (await carol.json("/api/me")).body.id, "owner");
   w.close();
   expect((await alice.json("/api/me", { method: "DELETE" })).status).toBe(200); // another owner: she may go
+});
+
+// ---- the mobile app: a PKCE-style flow on the same providers, a Bearer token on the same sessions ----
+
+const APP = "https://localhost", APP_URL = "com.fmatsos.cortex://auth";
+const challengeOf = (verifier: string) => b64u(new Bun.CryptoHasher("sha256").update(verifier).digest());
+const newVerifier = () => b64u(crypto.getRandomValues(new Uint8Array(32)));
+const count = (a: App, table: string) => (a.db().query(`select count(*) as n from ${table}`).get() as { n: number }).n;
+/** What the system browser does for the app: login (with the challenge) → the provider → callback. Returns the callback's answer. */
+async function appLogin(a: App, challenge: string, provider = "oidc", via: (u: URL) => Promise<Response> = through(a.oidc)) {
+  const sys = a.browser();
+  const login = await sys.req(`/api/auth/login/${provider}?app_challenge=${challenge}`);
+  expect(login.status).toBe(302);
+  const back = await via(new URL(login.headers.get("location")!));
+  const cb = new URL(back.headers.get("location")!);
+  return sys.req(cb.pathname + cb.search);
+}
+const appBrowser = (a: App) => new Browser(a.send, ORIGIN, APP);
+const exchange = (app: Browser, body: unknown) => app.json("/api/auth/app/token", { method: "POST", body });
+const codeOf = (res: Response) => new URL(res.headers.get("location")!).searchParams.get("code")!;
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+test("app: challenge -> callback -> code on the app's scheme (no cookie) -> token -> Bearer works -> logout revokes", async () => {
+  const a = await setup(ALL);
+  ada(a);
+  const verifier = newVerifier();
+  const done = await appLogin(a, challengeOf(verifier));
+  // the fixed target, a code, no session cookie, nothing in sessions yet
+  expect(done.status).toBe(302);
+  const to = new URL(done.headers.get("location")!);
+  expect(`${to.protocol}//${to.host}${to.pathname}`).toBe(APP_URL);
+  expect([...to.searchParams.keys()]).toEqual(["code"]);
+  expect(done.headers.get("cache-control")).toBe("no-store");
+  expect(done.headers.getSetCookie().every((c) => c.includes("Max-Age=0"))).toBe(true); // only the transaction cookie being cleared
+  expect(count(a, "sessions")).toBe(0);
+  const code = to.searchParams.get("code")!;
+  expect((a.db().query("select code_hash, challenge from app_codes").all())).toEqual([{ code_hash: sha256(code), challenge: challengeOf(verifier) }]); // only the hash of the code
+  // the exchange
+  const app = appBrowser(a);
+  const r = await exchange(app, { code, verifier });
+  expect(r.status).toBe(200);
+  expect(r.res.headers.get("cache-control")).toBe("no-store");
+  expect(Object.keys(r.body).sort()).toEqual(["expires_at", "token"]);
+  expect(r.body.expires_at).toBe(new Date(a.clock.t + SESSION_DAYS * 86_400_000).toISOString());
+  expect((a.db().query("select token_hash from sessions").all() as { token_hash: string }[]).map((x) => x.token_hash)).toEqual([sha256(r.body.token)]);
+  expect(count(a, "app_codes")).toBe(0);
+  expect(app.setCookies).toEqual([]);
+  // a Bearer call from the app's origin
+  const me = await app.json("/api/me", { headers: bearer(r.body.token) });
+  expect(me.body).toMatchObject({ name: "Ada", email: "ada@example.org", provider: "oidc" });
+  expect(me.res.headers.getSetCookie()).toEqual([]);
+  expect((await app.json("/api/conversations", { method: "POST", body: { turns: [{ question: "q", answer: "a" }] }, headers: bearer(r.body.token) })).status).toBe(201);
+  // logout with the Bearer revokes it
+  expect((await app.req("/api/auth/logout", { method: "POST", headers: bearer(r.body.token) })).status).toBe(200);
+  expect(count(a, "sessions")).toBe(0);
+  expect((await app.json("/api/me", { headers: bearer(r.body.token) })).status).toBe(401);
+});
+
+test("app: a Bearer session slides like a cookie session, without a Set-Cookie", async () => {
+  const a = await setup(ALL);
+  ada(a);
+  const verifier = newVerifier(), app = appBrowser(a);
+  const { body } = await exchange(app, { code: codeOf(await appLogin(a, challengeOf(verifier))), verifier });
+  const DAY = 86_400_000;
+  a.clock.t += 5 * DAY;
+  const r = await app.req("/api/me", { headers: bearer(body.token) });
+  expect([r.status, r.headers.getSetCookie()]).toEqual([200, []]);
+  expect((a.db().query("select expires_at from sessions").get() as { expires_at: number }).expires_at).toBe(a.clock.t + SESSION_DAYS * DAY);
+  a.clock.t += SESSION_DAYS * DAY + 1000;
+  expect((await app.json("/api/me", { headers: bearer(body.token) })).status).toBe(401);
+});
+
+test("app: GitHub works the same way", async () => {
+  const a = await setup(ALL);
+  const verifier = newVerifier(), app = appBrowser(a);
+  const done = await appLogin(a, challengeOf(verifier), "github", (u) => a.github.handle(new Request(u)));
+  const { body } = await exchange(app, { code: codeOf(done), verifier });
+  expect((await app.json("/api/me", { headers: bearer(body.token) })).body).toMatchObject({ provider: "github", name: "Ada" });
+});
+
+test("app: a code is single use, short-lived, and bound to its verifier; every failure is the same 400", async () => {
+  const a = await setup(ALL);
+  ada(a);
+  const app = appBrowser(a);
+  const issue = async () => { const verifier = newVerifier(); return { verifier, code: codeOf(await appLogin(a, challengeOf(verifier))) }; };
+  // single use
+  let c = await issue();
+  expect((await exchange(app, c)).status).toBe(200);
+  const replay = await exchange(app, c);
+  expect(replay.status).toBe(400);
+  // expiry: 60 seconds, and the row is gone even so
+  c = await issue();
+  a.clock.t += 61_000;
+  const late = await exchange(app, c);
+  expect(late.status).toBe(400);
+  expect(count(a, "app_codes")).toBe(0);
+  // a wrong verifier burns the code: the right one is refused afterwards
+  c = await issue();
+  const wrong = await exchange(app, { code: c.code, verifier: newVerifier() });
+  expect(wrong.status).toBe(400);
+  expect((await exchange(app, c)).status).toBe(400);
+  // the challenge of another login is no key to this code
+  c = await issue();
+  const other = await issue();
+  expect((await exchange(app, { code: c.code, verifier: other.verifier })).status).toBe(400);
+  // everything else that is wrong: unknown code, missing fields, wrong types, garbage, a short verifier
+  c = await issue();
+  const bad: unknown[] = [{ code: "nope", verifier: c.verifier }, { verifier: c.verifier }, { code: c.code }, {}, { code: 1, verifier: 2 }, { code: c.code, verifier: "short" }, [], "text", null];
+  for (const body of bad) {
+    const r = await exchange(app, body);
+    expect([r.status, r.body]).toEqual([400, replay.body]); // nothing tells which check failed
+  }
+  expect((await app.req("/api/auth/app/token", { method: "POST", body: "{not json" })).status).toBe(400);
+  expect((await exchange(app, c)).status).toBe(400); // the short verifier burned it too
+  expect(count(a, "sessions")).toBe(1); // only the first exchange ever opened a session
+  expect(late.body).toEqual(replay.body);
+  expect((await app.req("/api/auth/app/token")).status).toBe(405);
+});
+
+test("app: the token route takes only the app's origin or the site's, and nothing else", async () => {
+  const a = await setup(ALL);
+  ada(a);
+  const verifier = newVerifier(), code = codeOf(await appLogin(a, challengeOf(verifier)));
+  for (const origin of ["https://evil.example", "null", null]) expect((await appBrowser(a).req("/api/auth/app/token", { method: "POST", body: { code, verifier }, origin })).status).toBe(403);
+  expect(count(a, "app_codes")).toBe(1); // the refused attempts did not touch it
+  expect((await exchange(new Browser(a.send, ORIGIN, "capacitor://localhost"), { code, verifier })).status).toBe(200);
+});
+
+test("app: a malformed challenge is refused before anything starts; a login without one is the cookie login, untouched", async () => {
+  const a = await setup(ALL);
+  ada(a);
+  const ok = challengeOf(newVerifier());
+  for (const c of ["", "short", ok + "A", ok.slice(1), ok.slice(1) + "+", ok.slice(1) + "=", ok.slice(1) + "%2F", ok.slice(1) + " "]) {
+    const r = await a.browser().req(`/api/auth/login/oidc?app_challenge=${encodeURIComponent(c)}`);
+    expect(r.status).toBe(400);
+    expect(r.headers.get("location")).toBeNull();
+    expect(r.headers.getSetCookie()).toEqual([]);
+  }
+  expect(count(a, "login_tx")).toBe(0);
+  const b = a.browser();
+  const r = await b.signIn("oidc", "/wiki/", through(a.oidc));
+  expect(r.location.href).toBe(`${ORIGIN}/wiki/`);
+  expect(b.jar.has("__Host-cortex_session")).toBe(true);
+  expect(count(a, "app_codes")).toBe(0);
+  expect((a.db().query("select app_challenge from login_tx").all())).toEqual([]);
+});
+
+test("app: a refused or failed sign-in goes back to the app with an error, never with a code, a session or a cookie", async () => {
+  const a = await setup(ALL);
+  const challenge = challengeOf(newVerifier());
+  a.oidc.claims = { sub: "x", name: "X", email: "x@example.org", groups: ["not-allowed"] };
+  const refused = await appLogin(a, challenge);
+  expect([refused.status, refused.headers.get("location")]).toEqual([302, `${APP_URL}?error=refused`]);
+  a.oidc.claims = { sub: "x", name: "X", email: "x@example.org", groups: ["app-cortex"] };
+  a.oidc.mode = "other-key";
+  const failed = await appLogin(a, challenge);
+  expect([failed.status, failed.headers.get("location")]).toEqual([302, `${APP_URL}?error=error`]);
+  a.github.user = { id: 999, login: "eve", name: "Eve", email: null }; // not in the allow list
+  const gh = await appLogin(a, challenge, "github", (u) => a.github.handle(new Request(u)));
+  expect(gh.headers.get("location")).toBe(`${APP_URL}?error=refused`);
+  for (const r of [refused, failed, gh]) expect(r.headers.getSetCookie().every((c) => c.includes("Max-Age=0"))).toBe(true);
+  expect([count(a, "sessions"), count(a, "app_codes"), count(a, "users"), count(a, "login_tx")]).toEqual([0, 0, 0, 0]);
+  // a login that cannot even start (the issuer is down) answers the app too
+  const down = await setup(ALL);
+  (down.oidc as { handle: Send }).handle = async () => new Response("down", { status: 503 });
+  const start = await down.browser().req(`/api/auth/login/oidc?app_challenge=${challenge}`);
+  expect([start.status, start.headers.get("location")]).toEqual([302, `${APP_URL}?error=error`]);
+  // and without a challenge the site's own redirection is unchanged
+  const site = await down.browser().req("/api/auth/login/oidc?return=/wiki/");
+  expect(site.headers.get("location")).toBe(`${ORIGIN}/wiki/?auth=error`);
+});
+
+test("app: the target never comes from the request", async () => {
+  const a = await setup(ALL);
+  ada(a);
+  const sys = a.browser({ "x-forwarded-host": "evil.example", host: "evil.example", referer: "https://evil.example/" });
+  const login = await sys.req(`/api/auth/login/oidc?app_challenge=${challengeOf(newVerifier())}&return=https://evil.example/&redirect_uri=https://evil.example/&redirect=evil://x`);
+  const back = await a.oidc.handle(new Request(login.headers.get("location")!));
+  const cb = new URL(back.headers.get("location")!);
+  const done = await sys.req(cb.pathname + cb.search);
+  expect(done.headers.get("location")!.startsWith(`${APP_URL}?code=`)).toBe(true);
+  expect(done.headers.get("location")).not.toContain("evil");
+});
+
+test("Bearer: an invalid one never falls back to a valid cookie; other schemes are ignored", async () => {
+  const a = await setup(ALL);
+  const b = await signInAs(a, "c1");
+  expect((await b.json("/api/me")).status).toBe(200);
+  for (const authorization of ["Bearer junk", "Bearer", "Bearer ", "bearer a b", `Bearer ${"x".repeat(43)}`]) {
+    expect((await b.json("/api/me", { headers: { authorization } })).status).toBe(401);
+    expect((await b.json("/api/conversations", { headers: { authorization } })).status).toBe(401);
+  }
+  // the cookie's own token as a Bearer is that session (same sessions), but a Basic header (a proxy's) changes nothing
+  expect((await b.json("/api/me", { headers: { authorization: "Basic dXNlcjpwYXNz" } })).status).toBe(200);
+  const token = b.jar.get("__Host-cortex_session")!.value;
+  expect((await new Browser(a.send, ORIGIN, APP).json("/api/me", { headers: bearer(token) })).status).toBe(200);
+  // a logout with an invalid Bearer does not end the cookie session either
+  expect((await b.req("/api/auth/logout", { method: "POST", headers: { authorization: "Bearer junk" } })).status).toBe(200);
+  expect(count(a, "sessions")).toBe(1);
+  expect((await b.json("/api/me")).status).toBe(401); // (the response cleared the browser's cookie, as any logout)
+});
+
+test("Bearer: the app's origin needs it for every state-changing request", async () => {
+  const a = await setup(ALL);
+  ada(a);
+  const verifier = newVerifier(), app = appBrowser(a);
+  const { body } = await exchange(app, { code: codeOf(await appLogin(a, challengeOf(verifier))), verifier });
+  for (const [method, path] of [["PUT", "/api/me/state"], ["POST", "/api/conversations"], ["POST", "/api/auth/logout"], ["DELETE", "/api/me"]] as const)
+    expect((await app.req(path, { method, body: {} })).status).toBe(403);
+  expect((await app.req("/api/me/state", { method: "PUT", body: { theme: "dark" }, headers: bearer(body.token) })).status).toBe(200);
+  expect((await app.req("/api/me/state", { method: "PUT", body: {}, headers: bearer(body.token), origin: "https://evil.example" })).status).toBe(403);
+  expect((await app.req("/api/me/state", { method: "PUT", body: {}, headers: bearer(body.token), origin: null })).status).toBe(403);
+});
+
+test("app: the new tables stay bounded and are purged", async () => {
+  const a = await setup(ALL);
+  ada(a);
+  await signInAs(a, "p1");
+  const store = openAccounts(accountsFile(a.root));
+  const user = (store.query("select id from users").get() as { id: string }).id;
+  const challenge = challengeOf(newVerifier());
+  for (let i = 0; i < 2100; i++) createAppCode(store, `h${i}`, user, challenge, a.clock.t + i, 60_000);
+  expect((store.query("select count(*) as n from app_codes").get() as { n: number }).n).toBe(2000);
+  expect(store.query("select 1 from app_codes where code_hash = 'h2099'").get()).not.toBeNull(); // the newest stay
+  expect(store.query("select 1 from app_codes where code_hash = 'h0'").get()).toBeNull();
+  for (let i = 0; i < 2100; i++) createTx(store, `t${i}`, { provider: "oidc", state: "s", nonce: "n", verifier: "v", return_to: "/", public_url: ORIGIN, app_challenge: challenge }, a.clock.t + i, 600_000);
+  expect((store.query("select count(*) as n from login_tx").get() as { n: number }).n).toBe(2000);
+  // purge: the hourly one, run by a request
+  a.clock.t += 3_700_000;
+  await a.browser().req("/api/auth/methods");
+  await a.browser().req("/api/me");
+  expect(count(a, "app_codes")).toBe(0);
+  store.close();
+});
+
+test("accounts.db of an earlier version (a login_tx without app_challenge) is migrated and its rows keep working", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "cortex-accounts-old-")), "accounts.db");
+  const old = new Database(path, { create: true });
+  old.run("create table login_tx (id_hash text primary key, provider text not null, state text not null, nonce text not null, verifier text not null, return_to text not null, public_url text not null, expires_at integer not null)");
+  old.run("insert into login_tx values ('h', 'oidc', 's', 'n', 'v', '/', 'https://cortex.test', 9999999999999)");
+  old.close();
+  const db = openAccounts(path);
+  expect(takeTx(db, "h", 1)).toEqual({ provider: "oidc", state: "s", nonce: "n", verifier: "v", return_to: "/", public_url: "https://cortex.test", app_challenge: null });
+  db.close();
 });
 
 // ---- through `cortex serve`, against a local OIDC issuer over real HTTP ----
