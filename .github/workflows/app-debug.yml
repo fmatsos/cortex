@@ -1,0 +1,41 @@
+name: app-debug
+# Debug APK of the Capacitor app, for sideloading while the mobile work is on its branch (not signed, not a release).
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feat/mobile-**"]
+    paths:
+      - "android/**"
+      - "site/**"
+      - "src/**"
+      - "capacitor.config.json"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/app-debug.yml"
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile --omit optional
+      # Capacitor 8 compiles Java 21; the Android SDK (compileSdk 36) is preinstalled on ubuntu-latest
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      # exports the site (the fixture wiki by default) into .cortex/mobile-www, then copies it into the Android project
+      - run: bun run mobile:sync
+      - run: ./gradlew assembleDebug --no-daemon
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cortex-app-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+          if-no-files-found: error
