@@ -200,3 +200,46 @@ test("the verifier kept in sessionStorage serves a WebView recreated while the b
   expect(done).toEqual([{ ok: true }]);
   expect(local.get("cortex:token")).toBe("back");
 });
+
+/** The listener of the legacy `window.Capacitor.Plugins.App` answers with the handle itself, not a Promise; a plugin may also throw or reject. */
+const withAddListener = (addListener: (e: string, cb: (e: { url: string }) => void) => unknown) => {
+  inApp(fresh());
+  ((g.window as { Capacitor: { Plugins: { App: { addListener: unknown } } } }).Capacitor.Plugins.App).addListener = addListener;
+};
+
+test("listenForSignIn: a plugin that returns the handle synchronously, throws, or rejects never breaks the caller (and a failed registration is tried again)", async () => {
+  const urls: ((e: { url: string }) => void)[] = [];
+  withAddListener((_, cb) => { urls.push(cb); return { remove: () => {} }; }); // sync handle: no `.catch` on it
+  expect(() => listenForSignIn(() => {})).not.toThrow();
+  expect(urls.length).toBe(1);
+  listenForSignIn(() => {});
+  expect(urls.length).toBe(1); // registered once
+
+  let calls = 0;
+  withAddListener(() => { calls++; throw new Error("native bridge down"); });
+  expect(() => listenForSignIn(() => {})).not.toThrow();
+  expect(() => listenForSignIn(() => {})).not.toThrow();
+  expect(calls).toBe(2); // not marked as listening: the next call registers again
+
+  calls = 0;
+  withAddListener(() => { calls++; return Promise.reject(new Error("refused")); });
+  expect(() => listenForSignIn(() => {})).not.toThrow();
+  await tick();
+  listenForSignIn(() => {});
+  expect(calls).toBe(2);
+});
+
+test("signIn and the end of a flow tolerate Browser.open and Browser.close that answer synchronously, throw or reject", async () => {
+  const r = fresh();
+  inApp(r);
+  const browser = (g.window as { Capacitor: { Plugins: { Browser: { open: unknown; close: unknown } } } }).Capacitor.Plugins.Browser;
+  browser.open = () => { throw new Error("no browser"); };
+  expect(await signIn("github", 50)).toBe(false);
+  browser.open = () => undefined; // sync, no Promise
+  browser.close = () => { throw new Error("no tab"); };
+  expect(await signIn("github", 20)).toBe(true);
+  await new Promise((r) => setTimeout(r, 60)); // the timeout settles the flow: close throws, nothing escapes
+  browser.close = () => Promise.reject(new Error("no tab"));
+  expect(await signIn("github", 20)).toBe(true);
+  await new Promise((r) => setTimeout(r, 60));
+});

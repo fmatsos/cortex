@@ -5,8 +5,11 @@
 	import { Input } from "#lib/components/ui/input/index.js";
 	import { StatusMessage } from "#lib/components/ui/status-message/index.js";
 	import { account } from "#lib/account.svelte.js";
-	import { clearToken } from "#lib/app-auth.js";
+	import { assistant } from "#lib/assistant.svelte.js";
+	import { buildStatus } from "#lib/build-status.svelte.js";
+	import { compile } from "#lib/compile.svelte.js";
 	import { toRoute } from "#lib/links.js";
+	import { resetServerSearch } from "#lib/server-search.js";
 	import { spaces } from "#lib/spaces.svelte.js";
 	import { APP_API, checkInstance, isNativeApp, normalizeServerUrl, serverBase, setServerBase } from "#lib/server-url.js";
 	import { t } from "#lib/i18n/index.js";
@@ -26,9 +29,10 @@
 		pending = true; failed = false; saved = false; message = t("server.checking");
 		const r = await checkInstance(base);
 		if (r.state === "ok") {
-			if (base !== current) clearToken(); // the session token belongs to the instance that issued it: never sent to another
-			current = setServerBase(base); url = current; message = t("server.ok", { url: current, version: r.version });
-			await account.load(); // what the instance offers (sign-in methods) was read from nowhere at launch
+			current = setServerBase(base); url = current; message = t("server.ok", { url: current, version: r.version }); // another instance drops the session token (setServerBase)
+			// what the launch read from the bundled origin (before any instance existed) is read again from this one, no reload
+			assistant.reset(); buildStatus.restart(); compile.reset(); resetServerSearch();
+			await account.load(); // sign-in methods
 			void spaces.load();
 			saved = true;
 		} else { failed = true; message = r.state === "unreachable" ? t("server.unreachable", { url: base }) : t(r.state === "instance-old" ? "server.instanceOld" : "server.appOld", { api: r.api, app: APP_API }); }

@@ -59,6 +59,13 @@ class BuildState {
 		void this.probe();
 	}
 
+	/** The app changed its instance: what the previous one said (no such route, a build running) is forgotten and the probes start again. */
+	restart() {
+		this.stop();
+		this.absent = false; this.answered = false; this.failures = 0; this.inFlight = false; this.building = false;
+		if (this.started) void this.probe(); else this.start();
+	}
+
 	private stop() { clearTimeout(this.timer); this.timer = undefined; }
 
 	private schedule() {

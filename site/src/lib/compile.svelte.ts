@@ -56,6 +56,13 @@ class CompileState {
 		return t("compile.progress", { done: s.done, failed: s.failed }) + (s.current ? ` ${t("compile.current", { title: s.current.title })}` : "");
 	}
 
+	/** The app changed its instance: nothing read from the previous one holds; the next page view reads the queue again. */
+	reset() {
+		clearTimeout(this.timer);
+		this.available = false; this.checked = false; this.unreachable = false; this.interrupted = false; this.probed = false;
+		this.status = { running: false, pending: 0, done: 0, failed: 0 }; this.summary = null; this.error = "";
+	}
+
 	/** Reads the queue once (when the visitor is known to write there); a visit shows the entry or never does. */
 	async probe() {
 		if (this.probed || this.probing) return;

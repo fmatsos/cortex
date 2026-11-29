@@ -1,4 +1,4 @@
-import { isNativeApp, serverBase } from "./server-url";
+import { isNativeApp, serverBase, TOKEN_KEY } from "./server-url";
 
 /**
  * The app's sign-in (see `src/account-api.ts`): the system browser opens `<instance>/api/auth/login/<provider>?app_challenge=<c>`, the callback sends it back to
@@ -9,11 +9,10 @@ import { isNativeApp, serverBase } from "./server-url";
 export type SignInResult = { ok: true } | { ok: false; error: "refused" | "error" };
 type Plugins = {
 	Browser?: { open(o: { url: string }): Promise<void>; close(): Promise<void> };
-	App?: { addListener(event: "appUrlOpen", cb: (e: { url: string }) => void): Promise<unknown> };
+	App?: { addListener(event: "appUrlOpen", cb: (e: { url: string }) => void): unknown }; // the legacy `window.Capacitor.Plugins` object returns the handle itself, not a Promise
 };
 const plugins = (): Plugins | undefined => (typeof window === "undefined" ? undefined : (window as { Capacitor?: { Plugins?: Plugins } }).Capacitor?.Plugins);
 
-const TOKEN = "cortex:token";
 /** The verifier of the flow in progress, kept for the case the WebView is recreated while the browser is open. */
 const PENDING = "cortex:app-signin";
 const SCHEME = "com.fmatsos.cortex:";
@@ -21,13 +20,13 @@ export const SIGN_IN_TIMEOUT_MS = 120_000;
 
 /** The session token of the app ("" when signed out). Android app-private storage for now, a secure-storage plugin later. Never throws: storage may be unavailable. */
 export function token(): string {
-	try { return localStorage.getItem(TOKEN) ?? ""; } catch { return ""; }
+	try { return localStorage.getItem(TOKEN_KEY) ?? ""; } catch { return ""; }
 }
 export function setToken(value: string) {
-	try { localStorage.setItem(TOKEN, value); } catch { /* storage unavailable: the session lasts until the next launch only */ }
+	try { localStorage.setItem(TOKEN_KEY, value); } catch { /* storage unavailable: the session lasts until the next launch only */ }
 }
 export function clearToken() {
-	try { localStorage.removeItem(TOKEN); } catch { /* nothing kept */ }
+	try { localStorage.removeItem(TOKEN_KEY); } catch { /* nothing kept */ }
 }
 
 /** Headers of a call to the instance: `extra` plus `Authorization: Bearer <token>` once the app has one. The web never sends it (the cookie is the session there). */
@@ -96,7 +95,8 @@ export function listenForSignIn(done: (r: SignInResult) => void, fetcher: typeof
 	const app = plugins()?.App;
 	if (!app || listeningOn === app) return;
 	listeningOn = app;
-	void app.addListener("appUrlOpen", (e) => void onUrl(e.url, fetcher)).catch(() => { listeningOn = undefined; });
+	try { void Promise.resolve(app.addListener("appUrlOpen", (e) => void onUrl(e.url, fetcher))).catch(() => { listeningOn = undefined; }); } // a handle or a Promise of one; a throw or a rejection must not break the caller
+	catch { listeningOn = undefined; }
 }
 
 /** Opens the provider's sign-in in the system browser. False when it cannot start (not the app, no instance chosen, no Browser plugin); the end of the flow goes to `listenForSignIn`'s callback, an unanswered one after `timeoutMs`. */

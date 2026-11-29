@@ -101,6 +101,13 @@ class Assistant {
 				this.saved = link && typeof link.id === "string" && typeof link.keys === "string" ? { id: link.id, title: String(link.title ?? ""), keys: link.keys, created_at: String(link.created_at ?? "") } : null;
 			}
 		} catch { /* storage unavailable */ }
+		this.askProbe();
+	}
+
+	/** The app changed its instance: what the previous one answered is forgotten and the new one is asked. */
+	reset() { this.api = false; this.historyTurns = null; this.askProbe(); }
+
+	private askProbe() {
 		fetch(spaceApi("/api/ask"), { method: "HEAD", credentials: apiCredentials(), headers: apiHeaders() }).then((r) => {
 			this.api = r.status === 204;
 			const n = Number(r.headers.get("x-ask-history-turns"));

@@ -6,6 +6,8 @@
 /** Version of the server's API this app speaks (`GET /api/version` answers `api`): bump with `API_VERSION` of src/app-api.ts on a breaking change. */
 export const APP_API = 1;
 const KEY = "cortex:server";
+/** The app's session token (see app-auth.ts); here only so that changing the instance can drop it. */
+export const TOKEN_KEY = "cortex:token";
 const ASKED = "cortex:server-asked";
 const APP_ORIGINS = ["https://localhost", "capacitor://localhost"];
 
@@ -27,10 +29,13 @@ export function serverBase(): string {
 	if (!isNativeApp()) return "";
 	try { return normalizeServerUrl(localStorage.getItem(KEY) ?? ""); } catch { return ""; }
 }
-/** Keeps the chosen instance; "" forgets it. Returns the normalised URL. */
+/** Keeps the chosen instance; "" forgets it. The session token belongs to the instance that issued it: another instance drops it, the same one keeps it. Returns the normalised URL. */
 export function setServerBase(url: string): string {
 	const base = normalizeServerUrl(url);
-	try { if (base) localStorage.setItem(KEY, base); else localStorage.removeItem(KEY); } catch { /* storage unavailable: the choice lasts until the next launch only */ }
+	try {
+		if (base !== normalizeServerUrl(localStorage.getItem(KEY) ?? "")) localStorage.removeItem(TOKEN_KEY);
+		if (base) localStorage.setItem(KEY, base); else localStorage.removeItem(KEY);
+	} catch { /* storage unavailable: the choice lasts until the next launch only */ }
 	return base;
 }
 
