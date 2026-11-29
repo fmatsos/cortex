@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from "svelte";
 	import { goto } from "$app/navigation";
 	import { account } from "#lib/account.svelte.js";
 	import ConfirmDialog from "#lib/components/account/confirm-dialog.svelte";
@@ -12,11 +13,13 @@
 	import CapabilityNotice from "#lib/components/capability-notice.svelte";
 	import { StatePanel } from "#lib/components/ui/state-panel/index.js";
 	import { toRoute } from "#lib/links.js";
+	import { isNativeApp } from "#lib/server-url.js";
 	import { t } from "#lib/i18n/index.js";
 
 	// The account page: identity, sign-out and deletion, the spaces (several-space servers), then the saved conversations and journeys. Prerendered as an empty
 	// shell; everything else is loaded in the browser (the account only exists on a `cortex serve` with sign-in).
-	let deleting = $state(false);
+	let deleting = $state(false), native = $state(false);
+	onMount(() => { native = isNativeApp(); });
 	const me = $derived(account.me);
 </script>
 
@@ -62,7 +65,9 @@
 				{/snippet}
 			</CapabilityNotice>
 		{:else}
-			<CapabilityNotice kind="no-server" title={t("account.unavailable.title")}>{t("account.unavailable.text")}</CapabilityNotice>
+			{#snippet setServer()}<Button href={toRoute("/server")}><Icon name="server" size={16} />{t("account.unavailable.setServer")}</Button>{/snippet}
+			<!-- in the app, the way out of "no server" is choosing the instance (the web has none to choose) -->
+			<CapabilityNotice kind="no-server" title={t("account.unavailable.title")} action={native ? setServer : undefined}>{t("account.unavailable.text")}</CapabilityNotice>
 		{/if}
 	{/if}
 </div>

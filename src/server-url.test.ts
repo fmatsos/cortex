@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { apiCredentials, apiUrl, APP_API, checkInstance, normalizeServerUrl, serverBase, setServerBase } from "../site/src/lib/server-url";
+import { apiCredentials, apiUrl, APP_API, checkInstance, normalizeServerUrl, serverBase, setServerBase, takeFirstLaunch } from "../site/src/lib/server-url";
 import { spaceApi, spaceApiOf } from "../site/src/lib/space";
 
 test("normalizeServerUrl: http(s) only, no trailing slash, no query nor fragment, a path prefix kept", () => {
@@ -54,6 +54,19 @@ test("the iOS origin counts as the app even without the Capacitor object", () =>
   inApp("https://wiki.example.org");
   g.window = {}; g.location = { origin: "capacitor://localhost", pathname: "/" };
   expect(serverBase()).toBe("https://wiki.example.org");
+});
+
+test("takeFirstLaunch: only in the app, with no instance, and once (a visitor who leaves the server page is not sent back at the next launch)", () => {
+  expect(takeFirstLaunch()).toBe(false); // the web
+  const store = inApp();
+  expect(takeFirstLaunch()).toBe(true);
+  expect(store.get("cortex:server-asked")).toBe("1");
+  expect(takeFirstLaunch()).toBe(false);
+  inApp("https://wiki.example.org"); // an instance is chosen: nothing to ask
+  expect(takeFirstLaunch()).toBe(false);
+  inApp("", true); // no storage: asked, nothing remembered
+  expect(takeFirstLaunch()).toBe(true);
+  expect(takeFirstLaunch()).toBe(true);
 });
 
 test("checkInstance: ok, instance too old, app too old, and unreachable for an error, a non-answer or a stranger's JSON", async () => {

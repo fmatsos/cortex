@@ -1,15 +1,20 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { Button } from "#lib/components/ui/button/index.js";
+	import Icon from "#lib/components/icon.svelte";
 	import { Input } from "#lib/components/ui/input/index.js";
 	import { StatusMessage } from "#lib/components/ui/status-message/index.js";
+	import { account } from "#lib/account.svelte.js";
+	import { clearToken } from "#lib/app-auth.js";
+	import { toRoute } from "#lib/links.js";
+	import { spaces } from "#lib/spaces.svelte.js";
 	import { APP_API, checkInstance, isNativeApp, normalizeServerUrl, serverBase, setServerBase } from "#lib/server-url.js";
 	import { t } from "#lib/i18n/index.js";
 
 	// The instance the mobile app talks to (see server-url.ts): the address is checked against `GET /api/version` and kept only when the server
 	// answers with the API this app speaks. On the web the page only says what it is for. Not in the navigation: the app opens it until an instance is set.
 	const uid = $props.id();
-	let native = $state(false), current = $state(""), url = $state(""), pending = $state(false), message = $state(""), failed = $state(false);
+	let native = $state(false), current = $state(""), url = $state(""), pending = $state(false), message = $state(""), failed = $state(false), saved = $state(false);
 	onMount(() => { native = isNativeApp(); current = serverBase(); url = current; });
 
 	async function save(e: SubmitEvent) {
@@ -18,10 +23,15 @@
 		const base = normalizeServerUrl(url);
 		failed = true;
 		if (!base) { message = t("server.invalid"); return; }
-		pending = true; failed = false; message = t("server.checking");
+		pending = true; failed = false; saved = false; message = t("server.checking");
 		const r = await checkInstance(base);
-		if (r.state === "ok") { current = setServerBase(base); url = current; message = t("server.ok", { url: current, version: r.version }); }
-		else { failed = true; message = r.state === "unreachable" ? t("server.unreachable", { url: base }) : t(r.state === "instance-old" ? "server.instanceOld" : "server.appOld", { api: r.api, app: APP_API }); }
+		if (r.state === "ok") {
+			if (base !== current) clearToken(); // the session token belongs to the instance that issued it: never sent to another
+			current = setServerBase(base); url = current; message = t("server.ok", { url: current, version: r.version });
+			await account.load(); // what the instance offers (sign-in methods) was read from nowhere at launch
+			void spaces.load();
+			saved = true;
+		} else { failed = true; message = r.state === "unreachable" ? t("server.unreachable", { url: base }) : t(r.state === "instance-old" ? "server.instanceOld" : "server.appOld", { api: r.api, app: APP_API }); }
 		pending = false;
 	}
 </script>
@@ -40,6 +50,12 @@
 			<div><Button type="submit" disabled={pending}>{pending ? t("server.checking") : t("server.check")}</Button></div>
 		</form>
 		<StatusMessage tone={failed ? "error" : "muted"} busy={pending}>{message}</StatusMessage>
+		<!-- next step once the address is kept: the sign-in buttons live on the account page -->
+		{#if saved}
+			{#if account.me}<p class="text-sm">{t("server.signedIn", { name: account.me.name || t("account.unnamed") })}</p>
+			{:else if account.methods.length}<div><Button href={toRoute("/account")}><Icon name="sign-in" size={16} />{t("server.signIn")}</Button></div>
+			{:else}<p class="text-muted-foreground text-sm">{t("server.noSignIn")}</p>{/if}
+		{/if}
 	{:else}
 		<p>{t("server.web")}</p>
 	{/if}

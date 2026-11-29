@@ -6,6 +6,7 @@
 /** Version of the server's API this app speaks (`GET /api/version` answers `api`): bump with `API_VERSION` of src/app-api.ts on a breaking change. */
 export const APP_API = 1;
 const KEY = "cortex:server";
+const ASKED = "cortex:server-asked";
 const APP_ORIGINS = ["https://localhost", "capacitor://localhost"];
 
 /** Are we in the mobile app? */
@@ -31,6 +32,13 @@ export function setServerBase(url: string): string {
 	const base = normalizeServerUrl(url);
 	try { if (base) localStorage.setItem(KEY, base); else localStorage.removeItem(KEY); } catch { /* storage unavailable: the choice lasts until the next launch only */ }
 	return base;
+}
+
+/** True once, at the first launch of the app that has no instance yet: the layout (mounted once per launch) then opens the server page. Remembered (`cortex:server-asked`) so a visitor who leaves it is not sent back; without storage nothing can be remembered, nor an instance saved. */
+export function takeFirstLaunch(): boolean {
+	if (!isNativeApp() || serverBase()) return false;
+	try { if (localStorage.getItem(ASKED)) return false; localStorage.setItem(ASKED, "1"); } catch { /* no storage: asked at each launch */ }
+	return true;
 }
 
 /** URL of a server path (`/api/…`, `/share/api`, `/s/<space>/api/…`); a URL already absolute (built by `spaceApi`) is left as it is. */

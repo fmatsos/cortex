@@ -70,7 +70,7 @@
 		display: flex;
 		align-items: stretch;
 		min-height: var(--bottom-nav-h);
-		padding: 0 0.25rem env(safe-area-inset-bottom);
+		padding: 0 0.25rem var(--safe-bottom);
 		border-top-width: 1px;
 		box-shadow: var(--shadow-edge);
 	}
