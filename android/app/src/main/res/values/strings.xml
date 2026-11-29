@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Cortex</string>
+    <string name="title_activity_main">Cortex</string>
+    <string name="package_name">com.fmatsos.cortex</string>
+    <string name="custom_url_scheme">com.fmatsos.cortex</string>
+</resources>
