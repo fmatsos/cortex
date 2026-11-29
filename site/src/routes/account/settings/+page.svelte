@@ -6,10 +6,11 @@
 	import SettingsDanger from "#lib/components/account/settings-danger.svelte";
 	import SettingsIdentity from "#lib/components/account/settings-identity.svelte";
 	import SettingsMembers from "#lib/components/account/settings-members.svelte";
+	import CapabilityNotice from "#lib/components/capability-notice.svelte";
 	import Icon from "#lib/components/icon.svelte";
 	import SpaceBadges from "#lib/components/space-badges.svelte";
 	import { Button } from "#lib/components/ui/button/index.js";
-	import * as Empty from "#lib/components/ui/empty/index.js";
+	import { StatePanel } from "#lib/components/ui/state-panel/index.js";
 	import { toRoute } from "#lib/links.js";
 	import { labelOf, spaces, type SpaceDetail } from "#lib/spaces.svelte.js";
 	import { t } from "#lib/i18n/index.js";
@@ -50,13 +51,15 @@
 	</div>
 
 	{#if !ready || (account.me && loading)}
-		<p class="text-muted-foreground text-sm" role="status"><Icon name="retry" size={16} class="mr-1 inline motion-safe:animate-spin" />{t("account.loading")}</p>
+		<StatePanel tone="loading" title={t("account.loading")} />
 	{:else if !account.me}
-		<Empty.Root><Empty.Header><Empty.Media variant="icon"><Icon name="account" size={20} /></Empty.Media><Empty.Title>{t("account.signedOut.title")}</Empty.Title><Empty.Description>{t("account.signedOut.text")}</Empty.Description></Empty.Header></Empty.Root>
+		<CapabilityNotice kind="signed-out" title={t("account.signedOut.title")}>{t("account.signedOut.text")}</CapabilityNotice>
 	{:else if failed}
-		<p role="alert" class="text-destructive text-sm">{t("account.loadFailed")} <Button variant="outline" size="sm" class="ml-2" onclick={load}><Icon name="retry" size={16} />{t("common.retry")}</Button></p>
+		<StatePanel tone="error" title={t("account.loadFailed")}>
+			{#snippet actions()}<Button variant="outline" size="sm" onclick={load}><Icon name="retry" size={16} />{t("common.retry")}</Button>{/snippet}
+		</StatePanel>
 	{:else if !detail || !owner}
-		<p role="alert" class="bg-note-background text-note-foreground px-4 py-3 text-sm">{t("spaces.settings.owners")}</p>
+		<CapabilityNotice kind="not-member" role="alert">{t("spaces.settings.owners")}</CapabilityNotice>
 	{:else}
 		{#key detail.name}
 			<SettingsIdentity {detail} onchange={(d) => { detail = d; spaces.remember(d); }} />

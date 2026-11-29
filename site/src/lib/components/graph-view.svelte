@@ -306,7 +306,7 @@
 					>
 						{@render shape(r.type)}
 						<span lang={contentLang} class="truncate">{r.title}</span>
-						<span class="text-muted-foreground ml-auto shrink-0 text-xs">{typeLabel(r.type)}{view.ids.has(r.id) ? "" : ` · ${tr("graph.hidden")}`}</span>
+						<span class="text-muted-foreground ml-auto shrink-0 text-sm">{typeLabel(r.type)}{view.ids.has(r.id) ? "" : ` · ${tr("graph.hidden")}`}</span>
 					</li>
 				{:else}
 					<li role="option" aria-selected="false" aria-disabled="true" class="text-muted-foreground px-2 py-2 text-sm">{tr("graph.search.none")}</li>
@@ -369,7 +369,7 @@
 					<Button variant="outline" size="sm" aria-label={tr("journey.draftAction.label")} aria-disabled={flow.exporting || undefined} class={flow.exporting ? "cursor-not-allowed opacity-50" : ""} onclick={() => void flow.export("path")}><Icon name="journey" size={16} />{tr("journey.draftAction")}</Button>
 				</div>
 				<!-- the state of the saved copy (with an account only) and the short message that says what just happened: both always present, so that a change is announced -->
-				<p aria-live="polite" data-journey-state={flow.state || "none"} class="text-muted-foreground -mt-2 flex min-h-4 items-center gap-1.5 text-xs leading-4 {flow.state ? '' : 'sr-only'}">
+				<p aria-live="polite" data-journey-state={flow.state || "none"} class="text-muted-foreground -mt-2 flex min-h-4 items-center gap-1.5 text-sm leading-4 {flow.state ? '' : 'sr-only'}">
 					{#if flow.state}
 						<span aria-hidden="true" class="size-2 shrink-0 {flow.state === 'unsaved' ? 'bg-warning-foreground' : 'bg-muted-foreground'}"></span>
 						<span class={flow.state === "unsaved" ? "text-foreground" : ""}>{tr(`journey.state.${flow.state}`)}</span>
@@ -390,7 +390,7 @@
 							<h3 class="text-muted-foreground mb-1 text-sm">{g.label} ({g.nodes.length})</h3>
 							<ul class="flex flex-col">
 								{#each g.nodes as m (m.id)}
-									<li><button type="button" onclick={() => advance(m.id)} class="hover:bg-muted focus-visible:ring-ring/50 pointer-coarse:min-h-11 flex min-h-9 w-full items-center gap-2 px-2 py-1 text-left text-sm focus-visible:ring-3">{@render shape(m.type, 12)}<span lang={contentLang} class="truncate">{m.title}</span><span class="text-muted-foreground ml-auto shrink-0 text-xs">{typeLabel(m.type)}</span></button></li>
+									<li><button type="button" onclick={() => advance(m.id)} class="hover:bg-muted focus-visible:ring-ring/50 pointer-coarse:min-h-11 flex min-h-9 w-full items-center gap-2 px-2 py-1 text-left text-sm focus-visible:ring-3">{@render shape(m.type, 12)}<span lang={contentLang} class="truncate">{m.title}</span><span class="text-muted-foreground ml-auto shrink-0 text-sm">{typeLabel(m.type)}</span></button></li>
 								{/each}
 							</ul>
 						</section>

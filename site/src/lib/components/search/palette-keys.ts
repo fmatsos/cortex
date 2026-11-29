@@ -43,6 +43,8 @@ export function paletteKeys(env: () => KeyEnv) {
 			if (k.open && k.cur) k.cur.run(e.ctrlKey || e.metaKey);
 			else k.submit();
 		} else if (e.key === "Escape") {
+			// ours alone: a search field also clears itself on Escape (native), which would reopen the panel just closed
+			e.preventDefault();
 			if (k.open && k.items.length) k.setOpen(false);
 			else k.setValue("");
 			k.setActive(-1);
@@ -59,7 +61,7 @@ export function paletteKeys(env: () => KeyEnv) {
 	};
 	const wrapKeys = (e: KeyboardEvent) => {
 		const k = env();
-		if (e.key === "Escape" && e.target !== k.field()) { k.setOpen(false); k.setActive(-1); k.field()?.focus(); }
+		if (e.key === "Escape" && e.target !== k.field()) { k.field()?.focus(); k.setOpen(false); k.setActive(-1); } // focus first: the field opens the panel when it takes the focus
 	};
 	return { onkeydown, onfocusout, wrapKeys };
 }

@@ -269,3 +269,29 @@ test.describe("review off", () => {
     await expect(page.getByRole("navigation", { name: "Review queue" })).toHaveCount(0);
   });
 });
+
+test.describe("a reviewed page: the trust information is text (lot 4)", () => {
+  test("the review date and the reviewer are written in the header and the provenance, at 14 px", async ({ page }) => {
+    test.skip(!!test.info().project.use.isMobile, "fine pointer: desktop project only");
+    await page.goto(`${base}/wiki/concepts/beta/`);
+    const trust = page.locator("article header span[title]").filter({ hasText: /^reviewed on/i });
+    await expect(trust).toHaveCount(1);
+    await expect(trust).toBeVisible();
+    await expect(trust).toContainText(/2026-11-20|20 Nov/i);
+    expect(await trust.evaluate((el) => getComputedStyle(el).fontSize)).toBe("14px");
+    const dts = page.locator("aside section dt");
+    expect(await dts.count()).toBeGreaterThan(0);
+    for (const dt of await dts.all()) expect(await dt.evaluate((el) => getComputedStyle(el).fontSize)).toBe("14px");
+  });
+
+  test("320 px with the text doubled: the article and its header do not overflow sideways", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(`${base}/wiki/concepts/beta/`);
+    await page.addStyleTag({ content: "html { font-size: 200% }" });
+    const over = await page.evaluate(() => {
+      const w = document.scrollingElement!.clientWidth;
+      return [...document.body.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > w + 1 && !e.closest("pre, table, .sr-only, .wiki-scroll")).slice(0, 5).map((e) => `${e.tagName}:${(e.textContent ?? "").trim().slice(0, 30)}:${Math.round(e.getBoundingClientRect().right)}`);
+    });
+    expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= document.scrollingElement!.clientWidth), `overflowing: ${over.join(" | ")}`).toBe(true);
+  });
+});

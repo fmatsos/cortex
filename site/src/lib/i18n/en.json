@@ -62,7 +62,6 @@
 	"actions.reviewFailed": "Review failed: {error}",
 	"actions.menu": "Actions",
 	"actions.readOriginal": "Read the original source",
-	"actions.viewInGraph": "View in the graph",
 	"build.reload": "Reload",
 	"build.updated": "Site updated",
 	"build.updating": "Updating the site…",
@@ -1464,5 +1463,19 @@
 	"ds.receipt.link": "Link added, pending compilation: https://example.org/article",
 	"ds.receipt.failed": "2 files: not added: the space does not take this type of file.",
 	"ds.queue.current": "Product meeting: agent memory",
-	"ds.queue.error": "a2-bad: compile exited with code 1"
+	"ds.queue.error": "a2-bad: compile exited with code 1",
+	"capability.signed-out.title": "Sign in to continue",
+	"capability.signed-out.text": "This needs an account on this site.",
+	"capability.read-only.title": "This space is read-only",
+	"capability.readOnly.titleSpace": "{space} is read-only",
+	"capability.read-only.text": "Adding, compiling and validating are turned off. Reading, favorites and saved journeys stay available.",
+	"capability.no-server.title": "Not available on a static copy",
+	"capability.no-server.text": "This copy of the site has no server behind it, or the server cannot be reached. Reading and searching still work.",
+	"capability.not-member.title": "Not open to you",
+	"capability.not-member.text": "Your account is not a member of this space.",
+	"capability.not-member.textSpace": "Your account is not a member of {space}.",
+	"invite.invalid.title": "This invitation cannot be used",
+	"invite.unavailable.title": "Signing in is not available here",
+	"ds.capability.signIn": "Sign in with GitHub",
+	"search.addIt": "Add it to the space"
 }

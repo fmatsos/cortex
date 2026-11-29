@@ -5,10 +5,9 @@
 	import { compile } from "#lib/compile.svelte.js";
 	import CompileQueue from "#lib/components/compile-queue.svelte";
 	import Icon from "#lib/components/icon.svelte";
-	import * as Empty from "#lib/components/ui/empty/index.js";
+	import CapabilityNotice from "#lib/components/capability-notice.svelte";
 	import { Button } from "#lib/components/ui/button/index.js";
 	import { StatePanel } from "#lib/components/ui/state-panel/index.js";
-	import { StatusMessage } from "#lib/components/ui/status-message/index.js";
 	import { toRoute } from "#lib/links.js";
 	import { returnHref } from "#lib/return-href.js";
 	import { search } from "#lib/search-state.svelte.js";
@@ -33,17 +32,11 @@
 	</div>
 
 	{#if !account.ready || !spaces.loaded}
-		<StatusMessage busy><Icon name="retry" size={16} class="motion-safe:animate-spin" />{t("account.loading")}</StatusMessage>
+		<StatePanel tone="loading" title={t("account.loading")} />
 	{:else if !account.me}
-		<Empty.Root>
-			<Empty.Header>
-				<Empty.Media variant="icon"><Icon name="generated" size={20} /></Empty.Media>
-				<Empty.Title>{t("queue.signedOut.title")}</Empty.Title>
-				<Empty.Description>{t("queue.signedOut.text")}</Empty.Description>
-			</Empty.Header>
-		</Empty.Root>
+		<CapabilityNotice kind="signed-out" title={t("queue.signedOut.title")}>{t("queue.signedOut.text")}</CapabilityNotice>
 	{:else if spaces.readOnly}
-		<StatePanel title={t("queue.readOnly.title")}>{t("queue.readOnly.text")}</StatePanel>
+		<CapabilityNotice kind="read-only" title={t("queue.readOnly.title")}>{t("queue.readOnly.text")}</CapabilityNotice>
 	{:else if compile.unreachable}
 		<StatePanel tone="error" title={t("queue.unreachable.title")}>
 			{t("queue.unreachable.text")}
@@ -52,7 +45,7 @@
 	{:else if !compile.checked}
 		<StatePanel tone="loading" title={t("account.loading")} />
 	{:else if !compile.available}
-		<StatePanel title={t("queue.unavailable.title")}>{t("queue.unavailable.text")}</StatePanel>
+		<CapabilityNotice kind="no-server" title={t("queue.unavailable.title")}>{t("queue.unavailable.text")}</CapabilityNotice>
 	{:else}
 		<CompileQueue
 			status={compile.status} summary={compile.summary} error={compile.error} interrupted={compile.interrupted} rebuilding={buildStatus.building}

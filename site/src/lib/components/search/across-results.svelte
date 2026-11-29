@@ -37,7 +37,7 @@
 	{#each groups as g (g.space)}
 		{@const s = spaceOf(g.space)}
 		<section aria-label={t("spaces.search.group", { title: s ? labelOf(s) : g.space })} class="mt-4" data-space={g.space}>
-			<h3 class="bg-muted flex flex-wrap items-center gap-x-2 gap-y-1 border px-3 py-2 text-base font-semibold"><Icon name="space" size={20} /><span lang={contentLang}>{s ? labelOf(s) : g.space}</span><span class="text-muted-foreground text-xs font-normal">{g.space}</span>{#if s}<SpaceBadges content={s.content} readOnly={s.readOnly} />{/if}<span class="text-muted-foreground ml-auto text-sm font-normal tabular-nums">{t("search.results", { count: g.hits.length })}</span></h3>
+			<h3 class="bg-muted flex flex-wrap items-center gap-x-2 gap-y-1 border px-3 py-2 text-base font-semibold"><Icon name="space" size={20} /><span lang={contentLang}>{s ? labelOf(s) : g.space}</span><span class="text-muted-foreground text-sm font-normal">{g.space}</span>{#if s}<SpaceBadges content={s.content} readOnly={s.readOnly} />{/if}<span class="text-muted-foreground ml-auto text-sm font-normal tabular-nums">{t("search.results", { count: g.hits.length })}</span></h3>
 			<ul class="divide-border divide-y">
 				{#each g.hits as h (h.id)}
 					{@const v = view(h)}

@@ -89,6 +89,8 @@
 		const u = new URL(`${toRoute("/search")}${searchQuery(across.q, applied)}`, location.href);
 		return u.pathname + u.search;
 	});
+	// the visitor can add (the same condition as the "Add" destination of the navigation)
+	const canAdd = $derived(!!account.me && spaces.loaded && (spaces.accepts("notes") || spaces.accepts("resources")));
 	const retryAcross = () => { retries++; };
 	const hereOnly = () => { search.adopt(HERE); applied = HERE; };
 
@@ -297,7 +299,13 @@
 			<AcrossResults {groups} {spaceOf} {parsed} q={across.q} root={rootOf(siteBase())} {back} busy={searching} />
 		{/if}
 		{#if text && across?.res && !across.res.hits.length && !searching}
-			<div class="mt-4"><StatePanel tone="empty" title={t("spaces.search.empty")} /></div>
+			<div class="mt-4">
+				<StatePanel tone="empty" title={t("spaces.search.empty")}>
+					{#snippet actions()}
+						{#if canAdd && back}<Button href="{toRoute('/add')}?back={encodeURIComponent(back)}" variant="outline" size="sm" data-search-add><Icon name="kind-add" size={16} />{t("search.addIt")}</Button>{/if}
+					{/snippet}
+				</StatePanel>
+			</div>
 		{/if}
 	</section>
 {:else}
@@ -425,6 +433,10 @@
 						{:else}{t("search.noMatch.help")}{/if}
 					</p>
 					<button type="button" class="hover:bg-muted focus-visible:ring-ring/50 mt-3 inline-flex min-h-9 items-center gap-2 rounded-md border px-3 text-sm focus-visible:ring-3 pointer-coarse:min-h-11" onclick={() => search.apply("")}><Icon name="clear" size={16} />{t("search.clear")}</button>
+					<!-- nothing found and the visitor can add: the way to do it, which comes back to this very search (`back=`) -->
+					{#if !noFav && text && canAdd}
+						<a href="{toRoute('/add')}?back={encodeURIComponent(`${toRoute('/search')}${searchQuery(text, search.context)}`)}" data-search-add class="hover:bg-muted focus-visible:ring-ring/50 mt-3 ml-2 inline-flex min-h-9 items-center gap-2 rounded-md border px-3 text-sm focus-visible:ring-3 pointer-coarse:min-h-11"><Icon name="kind-add" size={16} />{t("search.addIt")}</a>
+					{/if}
 				</div>
 			{/if}
 		{:else}

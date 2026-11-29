@@ -50,8 +50,8 @@
 					<!-- who is signed in: information, not an action (no menu item role, never takes the focus) -->
 					<div role="group" aria-label={t("account.identity")} class="px-2 py-1.5 text-sm">
 						<p class="font-semibold break-words">{me.name || t("account.unnamed")}</p>
-						{#if me.email}<p class="text-muted-foreground text-xs break-all">{me.email}</p>{/if}
-						<p class="text-muted-foreground text-xs">{t("account.via", { provider: account.providerLabel(me.provider) })}</p>
+						{#if me.email}<p class="text-muted-foreground text-sm break-all">{me.email}</p>{/if}
+						<p class="text-muted-foreground text-sm">{t("account.via", { provider: account.providerLabel(me.provider) })}</p>
 					</div>
 					<DropdownMenu.Separator />
 				{/if}

@@ -2,8 +2,11 @@
 	import { onMount } from "svelte";
 	import { account } from "#lib/account.svelte.js";
 	import { api, ApiError } from "#lib/api.js";
+	import CapabilityNotice from "#lib/components/capability-notice.svelte";
 	import Icon from "#lib/components/icon.svelte";
 	import { Button } from "#lib/components/ui/button/index.js";
+	import { StatePanel } from "#lib/components/ui/state-panel/index.js";
+	import { toRoute } from "#lib/links.js";
 	import { spaceName } from "#lib/space.js";
 	import { t } from "#lib/i18n/index.js";
 
@@ -34,13 +37,16 @@
 <div class="mx-auto flex max-w-xl flex-col gap-4">
 	<h1 class="text-3xl font-semibold tracking-tight">{t("invite.title", { name: space })}</h1>
 	{#if !account.ready}
-		<p class="text-muted-foreground text-sm" role="status"><Icon name="retry" size={16} class="mr-1 inline motion-safe:animate-spin" />{t("account.loading")}</p>
+		<StatePanel tone="loading" title={t("account.loading")} />
 	{:else if !token || !space || problem === "invalid"}
-		<p role="alert" class="bg-warning-background text-warning-foreground flex items-center gap-2 border px-3 py-2 text-sm"><Icon name="warning" size={20} />{t("invite.invalid")}</p>
+		<StatePanel tone="error" title={t("invite.invalid.title")}>
+			{t("invite.invalid")}
+			{#snippet actions()}<Button href={toRoute("/")} variant="outline" size="sm"><Icon name="home" size={16} />{t("offline.fallback.home")}</Button>{/snippet}
+		</StatePanel>
 	{:else if me}
 		<p>{t("invite.signedIn", { name: me.name || me.email || t("account.unnamed") })}</p>
 		<div><Button disabled={pending} onclick={join}><Icon name="sign-in" size={16} />{pending ? t("invite.joining") : t("invite.join", { name: space })}</Button></div>
-		<p role="alert" class="text-destructive text-sm empty:hidden">{problem === "failed" ? t("invite.failed") : ""}</p>
+		{#if problem === "failed"}<StatePanel tone="error" title={t("invite.failed")} />{/if}
 	{:else if account.methods.length}
 		<p>{t("invite.signedOut")}</p>
 		<div class="flex flex-wrap gap-2">
@@ -49,6 +55,6 @@
 			{/each}
 		</div>
 	{:else}
-		<p role="alert" class="text-muted-foreground text-sm">{t("invite.unavailable")}</p>
+		<CapabilityNotice kind="no-server" role="alert" title={t("invite.unavailable.title")}>{t("invite.unavailable")}</CapabilityNotice>
 	{/if}
 </div>

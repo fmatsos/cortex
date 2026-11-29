@@ -19,7 +19,7 @@
 				<input id="{uid}-{c}" type="checkbox" name="content" value={c} class="accent-primary mt-1 size-4 shrink-0" checked={value.includes(c)} aria-invalid={error ? "true" : undefined} onchange={(e) => toggle(c, e.currentTarget.checked)} />
 				<span>
 					<strong class="flex items-center gap-1.5 text-sm"><Icon name={c === "notes" ? "journal" : "space"} size={16} />{t(c === "notes" ? "spaces.content.notes" : "spaces.content.resources")}</strong>
-					<small class="text-muted-foreground mt-1 block text-xs">{t(c === "notes" ? "spaces.content.notes.hint" : "spaces.content.resources.hint")}</small>
+					<small class="text-muted-foreground mt-1 block text-sm">{t(c === "notes" ? "spaces.content.notes.hint" : "spaces.content.resources.hint")}</small>
 				</span>
 			</label>
 		{/each}

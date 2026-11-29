@@ -78,7 +78,7 @@
 				</li>
 			{/each}
 		</ul>
-		<p id="{uid}-last" class="text-muted-foreground mt-3 text-xs">{t("spaces.members.lastOwner")} {t("spaces.members.lastOwner.hint")}</p>
+		<p id="{uid}-last" class="text-muted-foreground mt-3 text-sm">{t("spaces.members.lastOwner")} {t("spaces.members.lastOwner.hint")}</p>
 		<p role="alert" class="text-destructive mt-2 text-sm empty:hidden">{memberError}</p>
 
 	<form onsubmit={invite} class="mt-6 flex flex-col gap-2">
@@ -90,7 +90,7 @@
 			</NativeSelect.Root>
 			<Button type="submit" variant="outline" disabled={pending}><Icon name="copy-link" size={16} />{t("spaces.invite.create")}</Button>
 		</div>
-		<p class="text-muted-foreground text-xs">{t("spaces.invite.hint")}</p>
+		<p class="text-muted-foreground text-sm">{t("spaces.invite.hint")}</p>
 	</form>
 
 	{#if created}
@@ -100,7 +100,7 @@
 				<Input id="{uid}-url" bind:ref={field} value={created.url} readonly class="min-w-0 flex-1" />
 				<Button variant="outline" onclick={copy}><Icon name="copy-link" size={16} />{t("spaces.invite.copy")}</Button>
 			</div>
-			<p role="status" class="text-muted-foreground text-xs">{copyStatus || t("spaces.invite.once")}</p>
+			<p role="status" class="text-muted-foreground text-sm">{copyStatus || t("spaces.invite.once")}</p>
 		</div>
 	{/if}
 
@@ -109,7 +109,7 @@
 			<ul>
 				{#each invites as i (i.id)}
 					<li class="border-border flex flex-wrap items-center gap-3 border-b py-3 text-sm">
-						<div class="min-w-0 flex-1"><strong>{roleLabel(i.role)}</strong><span class="text-muted-foreground block text-xs">{t("spaces.invite.expires", { date: day(i.expires_at) })} · {t("spaces.invite.single")}</span></div>
+						<div class="min-w-0 flex-1"><strong>{roleLabel(i.role)}</strong><span class="text-muted-foreground block text-sm">{t("spaces.invite.expires", { date: day(i.expires_at) })} · {t("spaces.invite.single")}</span></div>
 						<Button variant="outline" aria-label={t("spaces.invite.revoke.of", { role: roleLabel(i.role), date: day(i.expires_at) })} onclick={() => void revoke(i)}>{t("spaces.invite.revoke")}</Button>
 					</li>
 				{/each}

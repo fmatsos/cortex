@@ -63,7 +63,7 @@
 	{#if finished && summary}
 		<div class="flex flex-col gap-2 text-sm" data-queue-summary>
 			<p class="font-medium">{t("compile.summary", { done: summary.done, failed: summary.failed })}</p>
-			{#if summary.lastError}<p class="text-destructive text-xs break-words">{summary.lastError}</p>{/if}
+			{#if summary.lastError}<p class="text-destructive text-sm break-words">{summary.lastError}</p>{/if}
 			<p class="text-muted-foreground">{rebuilding ? t("queue.rebuilding") + " " : ""}{t("queue.after")}</p>
 		</div>
 	{/if}

@@ -44,12 +44,12 @@
 		<div class="flex flex-col gap-2">
 			<label for="{uid}-title" class="text-sm font-semibold">{t("spaces.title.label")}</label>
 			<Input id="{uid}-title" bind:value={title} maxlength={120} autocomplete="off" aria-describedby="{uid}-title-hint" />
-			<p id="{uid}-title-hint" class="text-muted-foreground text-xs">{t("spaces.title.used")}</p>
+			<p id="{uid}-title-hint" class="text-muted-foreground text-sm">{t("spaces.title.used")}</p>
 		</div>
 		<div class="flex flex-col gap-2">
 			<label for="{uid}-slug" class="text-sm font-semibold">{t("spaces.slug.readonly")}</label>
 			<Input id="{uid}-slug" value="{detail.name} · /s/{detail.name}/" readonly aria-describedby="{uid}-slug-hint" />
-			<p id="{uid}-slug-hint" class="text-muted-foreground text-xs">{t("spaces.slug.immutable")}</p>
+			<p id="{uid}-slug-hint" class="text-muted-foreground text-sm">{t("spaces.slug.immutable")}</p>
 		</div>
 		<ContentChoices bind:value={content} invalid={submitted} />
 		<div class="border-border flex flex-wrap items-center justify-end gap-3 border-t pt-4">

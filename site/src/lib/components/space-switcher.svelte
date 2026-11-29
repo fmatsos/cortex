@@ -35,7 +35,7 @@
 			<Icon name="space" size={20} /><span class="min-w-0 truncate font-semibold">{labelOf(here)}</span><Icon name="chevron-down" size={16} />
 		</DropdownMenu.Trigger>
 		<DropdownMenu.Content align="start" class="w-80 max-w-[calc(100vw-2rem)]">
-			<DropdownMenu.Label class="border-border border-b pb-2">{t("spaces.label")}<span class="text-muted-foreground block text-xs font-normal">{t("spaces.menu.hint")}</span></DropdownMenu.Label>
+			<DropdownMenu.Label class="border-border border-b pb-2">{t("spaces.label")}<span class="text-muted-foreground block text-sm font-normal">{t("spaces.menu.hint")}</span></DropdownMenu.Label>
 			{#if spaces.list.length >= FILTER_FROM}
 				<div class="p-1">
 					<label for="space-filter" class="sr-only">{t("spaces.filter")}</label>
@@ -54,7 +54,7 @@
 					<Icon name={(space.content.length ? space.content : (d?.content ?? [])).includes("notes") ? "journal" : "space"} size={20} class="mt-0.5 shrink-0" />
 					<span class="flex min-w-0 flex-1 flex-col gap-0.5">
 						<span class="truncate font-semibold">{labelOf(space)}</span>
-						<span class="text-muted-foreground truncate text-xs">{space.name}{#if people(space.name)}{" · "}{people(space.name)}{/if}</span>
+						<span class="text-muted-foreground truncate text-sm">{space.name}{#if people(space.name)}{" · "}{people(space.name)}{/if}</span>
 						<span class="mt-0.5 flex flex-wrap gap-1"><SpaceBadges content={space.content.length ? space.content : (d?.content ?? [])} readOnly={space.readOnly || (d?.readOnly ?? false)} /></span>
 					</span>
 					<span class="flex shrink-0 flex-col items-end gap-1">

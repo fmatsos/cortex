@@ -180,58 +180,58 @@
 
 {#snippet section()}
 	<div role="group" aria-labelledby={headId} class="text-sm">
-		<div id={headId} class="text-muted-foreground px-2 py-1.5 text-xs font-semibold">{t("offline.title")}</div>
+		<div id={headId} class="text-muted-foreground px-2 py-1.5 text-sm font-semibold">{t("offline.title")}</div>
 		<p class="flex items-center gap-2 px-2 pb-1 font-medium {phase === 'error' ? 'text-destructive' : ''}">
 			<Icon name={icon} size={16} class={phase === "preparing" && !offline ? "motion-safe:animate-spin" : ""} />
 			{label}
 		</p>
 
 		{#if phase === "unsupported"}
-			<p class="text-muted-foreground px-2 pb-1 text-xs">{t("offline.unsupported")}</p>
+			<p class="text-muted-foreground px-2 pb-1 text-sm">{t("offline.unsupported")}</p>
 		{:else if phase === "inactive"}
-			<p class="text-muted-foreground px-2 pb-1 text-xs">{dev ? t("offline.dev") : t("offline.inactive")}</p>
+			<p class="text-muted-foreground px-2 pb-1 text-sm">{dev ? t("offline.dev") : t("offline.inactive")}</p>
 			{#if !dev}<DropdownMenu.Item onSelect={retry}><Icon name="retry" size={16} />{t("common.retry")}</DropdownMenu.Item>{/if}
 		{:else if phase === "error"}
-			<p class="px-2 pb-1 text-xs">{t("offline.error")}</p>
-			{#if sw?.message}<p class="text-muted-foreground px-2 pb-1 text-xs break-words">{t("common.detail", { detail: sw.message })}</p>{/if}
+			<p class="px-2 pb-1 text-sm">{t("offline.error")}</p>
+			{#if sw?.message}<p class="text-muted-foreground px-2 pb-1 text-sm break-words">{t("common.detail", { detail: sw.message })}</p>{/if}
 			<DropdownMenu.Item onSelect={retry}><Icon name="retry" size={16} />{t("common.retry")}</DropdownMenu.Item>
 		{:else if phase === "preparing"}
-			<p class="text-muted-foreground px-2 pb-1 text-xs">{t("offline.preparingBase")}{sw ? ` ${t("common.percent", { n: percent(sw.core.done, sw.core.total) })}` : ""}</p>
+			<p class="text-muted-foreground px-2 pb-1 text-sm">{t("offline.preparingBase")}{sw ? ` ${t("common.percent", { n: percent(sw.core.done, sw.core.total) })}` : ""}</p>
 			{#if sw}<progress class="accent-primary mx-2 mb-1 h-2 w-[calc(100%-1rem)]" max={Math.max(1, sw.core.total)} value={sw.core.done} aria-label={t("offline.preparing")}></progress>{/if}
 		{:else}
-			<p class="text-muted-foreground px-2 pb-1 text-xs">{offline ? t("offline.readyText.offline") : t("offline.readyText")}</p>
+			<p class="text-muted-foreground px-2 pb-1 text-sm">{offline ? t("offline.readyText.offline") : t("offline.readyText")}</p>
 
 			{#if sw}
 				{#if running && download}
-					<p class="px-2 pb-1 text-xs">{t("offline.downloading", { percent: t("common.percent", { n: percent(download.done, download.total) }), size: formatBytes(download.bytes) })}</p>
+					<p class="px-2 pb-1 text-sm">{t("offline.downloading", { percent: t("common.percent", { n: percent(download.done, download.total) }), size: formatBytes(download.bytes) })}</p>
 					<progress class="accent-primary mx-2 mb-1 h-2 w-[calc(100%-1rem)]" max={download.total} value={download.done} aria-label={t("offline.download")}></progress>
 					<DropdownMenu.Item onSelect={() => post({ type: "cancel" })}><Icon name="clear" size={16} />{t("common.cancel")}</DropdownMenu.Item>
 				{:else if allCached}
-					<p class="flex items-center gap-2 px-2 pb-1 text-xs"><Icon name="success" size={16} />{t("offline.allCached", { count: sw.wiki.pages })}</p>
+					<p class="flex items-center gap-2 px-2 pb-1 text-sm"><Icon name="success" size={16} />{t("offline.allCached", { count: sw.wiki.pages })}</p>
 				{:else}
 					{#if download?.state === "error"}
-						<p class="text-destructive flex items-start gap-2 px-2 pb-1 text-xs"><Icon name="error" size={16} class="mt-0.5" />{download.message ? t("offline.interruptedWith", { detail: download.message }) : t("offline.interrupted")}</p>
+						<p class="text-destructive flex items-start gap-2 px-2 pb-1 text-sm"><Icon name="error" size={16} class="mt-0.5" />{download.message ? t("offline.interruptedWith", { detail: download.message }) : t("offline.interrupted")}</p>
 					{:else if download?.state === "cancelled"}
-						<p class="text-muted-foreground px-2 pb-1 text-xs">{t("offline.cancelled")}</p>
+						<p class="text-muted-foreground px-2 pb-1 text-sm">{t("offline.cancelled")}</p>
 					{:else if download?.state === "done"}
-						<p class="px-2 pb-1 text-xs">{t("offline.done")}</p>
+						<p class="px-2 pb-1 text-sm">{t("offline.done")}</p>
 					{/if}
 					<DropdownMenu.Item disabled={offline} onSelect={() => post({ type: "download-all" })}>
 						<Icon name="download" size={16} />{download?.state === "error" ? t("offline.retryDownload") : t("offline.downloadAll")}
 					</DropdownMenu.Item>
-					<p class="text-muted-foreground px-2 pt-1 text-xs">
+					<p class="text-muted-foreground px-2 pt-1 text-sm">
 						{offline ? t("offline.reconnect") : t("offline.estimate", { size: formatBytes(estimateBytes(left)), cached: cachedLabel })}
 					</p>
 				{/if}
 			{/if}
 		{/if}
 
-		<dl class="text-muted-foreground mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-2 pb-1 text-xs">
+		<dl class="text-muted-foreground mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-2 pb-1 text-sm">
 			<dt>{t("offline.connection")}</dt><dd>{offline ? t("offline.state.offline") : t("offline.state.online")}</dd>
 			{#if sw}<dt>{t("offline.localVersion")}</dt><dd><code>{sw.version}</code></dd>{/if}
 			{#if sw && sw.version !== version}<dt>{t("offline.thisPage")}</dt><dd><code>{version}</code></dd>{/if}
 		</dl>
-		{#if waiting}<p class="text-muted-foreground px-2 pb-1 text-xs">{t("offline.waiting")}</p>{/if}
+		{#if waiting}<p class="text-muted-foreground px-2 pb-1 text-sm">{t("offline.waiting")}</p>{/if}
 	</div>
 {/snippet}
 
@@ -239,4 +239,4 @@
 
 <!-- always in the DOM: an `aria-live` region must exist before its text changes. The visual toast repeats it, hidden from assistive technology -->
 <div aria-live="polite" class="sr-only">{announce}</div>
-<div bind:this={toastEl} popover="manual" aria-hidden="true" class="bg-popover border-input shadow-overlay text-muted-foreground pointer-events-none fixed inset-auto bottom-3 left-3 m-0 w-fit max-w-[calc(100vw-1.5rem)] overflow-visible rounded-none border px-2.5 py-1 text-xs print:hidden">{toastText}</div>
+<div bind:this={toastEl} popover="manual" aria-hidden="true" class="bg-popover border-input shadow-overlay text-muted-foreground pointer-events-none fixed inset-auto bottom-[calc(var(--bottom-nav-h,0px)+env(safe-area-inset-bottom,0px)+0.75rem)] left-3 m-0 w-fit max-w-[calc(100vw-1.5rem)] overflow-visible rounded-none border px-2.5 py-1 text-sm print:hidden">{toastText}</div>

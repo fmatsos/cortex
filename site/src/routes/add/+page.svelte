@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import { account } from "#lib/account.svelte.js";
-	import Icon from "#lib/components/icon.svelte";
-	import * as Empty from "#lib/components/ui/empty/index.js";
+	import CapabilityNotice from "#lib/components/capability-notice.svelte";
+	import { StatePanel } from "#lib/components/ui/state-panel/index.js";
 	import * as Tabs from "#lib/components/ui/tabs/index.js";
 	import NoteForm from "#lib/components/add/note-form.svelte";
 	import ResourceForm from "#lib/components/add/resource-form.svelte";
@@ -37,23 +37,11 @@
 	</div>
 
 	{#if !account.ready || !spaces.loaded}
-		<p class="text-muted-foreground text-sm" role="status"><Icon name="retry" size={16} class="mr-1 inline motion-safe:animate-spin" />{t("account.loading")}</p>
+		<StatePanel tone="loading" title={t("account.loading")} />
 	{:else if !account.me}
-		<Empty.Root>
-			<Empty.Header>
-				<Empty.Media variant="icon"><Icon name="kind-add" size={20} /></Empty.Media>
-				<Empty.Title>{t("add.signedOut.title")}</Empty.Title>
-				<Empty.Description>{t("add.signedOut.text")}</Empty.Description>
-			</Empty.Header>
-		</Empty.Root>
+		<CapabilityNotice kind="signed-out" title={t("add.signedOut.title")}>{t("add.signedOut.text")}</CapabilityNotice>
 	{:else if !hasNote && !hasResource}
-		<Empty.Root>
-			<Empty.Header>
-				<Empty.Media variant="icon"><Icon name="kind-add" size={20} /></Empty.Media>
-				<Empty.Title>{t("add.readOnly.title")}</Empty.Title>
-				<Empty.Description>{t("add.readOnly.text")}</Empty.Description>
-			</Empty.Header>
-		</Empty.Root>
+		<CapabilityNotice kind="read-only" title={t("add.readOnly.title")}>{t("add.readOnly.text")}</CapabilityNotice>
 	{:else}
 		<Tabs.Root bind:value={tab}>
 			<Tabs.List variant="line" aria-label={t("add.tabs.label")}>

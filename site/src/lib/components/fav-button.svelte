@@ -8,7 +8,7 @@
 	const on = $derived(favs.has(id));
 </script>
 
-<Button variant="outline" size="sm" aria-pressed={on} onclick={() => favs.toggle(id)} title={tr("fav.title")}>
+<Button variant="outline" size="sm" class="h-auto min-h-8 max-w-full py-1 whitespace-normal" aria-pressed={on} onclick={() => favs.toggle(id)} title={tr("fav.title")}>
 	<Icon name="star" size={16} filled={on} class={on ? "text-favorite" : undefined} />
 	{on ? tr("fav.remove") : tr("fav.add")}
 </Button>

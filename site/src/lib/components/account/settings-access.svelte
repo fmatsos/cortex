@@ -40,11 +40,11 @@
 			{#each ["private", "open"] as const as v (v)}
 				<label class="has-[:checked]:bg-accent has-[:checked]:text-accent-foreground has-[:checked]:border-primary border-input flex cursor-pointer items-start gap-2.5 border p-3">
 					<input type="radio" name="{uid}-visibility" value={v} bind:group={visibility} class="accent-primary mt-1 size-4 shrink-0" />
-					<span><strong class="block text-sm">{t(v === "private" ? "spaces.visibility.private" : "spaces.visibility.open")}</strong><small class="text-muted-foreground mt-1 block text-xs">{t(v === "private" ? "spaces.visibility.private.hint" : "spaces.visibility.open.hint")}</small></span>
+					<span><strong class="block text-sm">{t(v === "private" ? "spaces.visibility.private" : "spaces.visibility.open")}</strong><small class="text-muted-foreground mt-1 block text-sm">{t(v === "private" ? "spaces.visibility.private.hint" : "spaces.visibility.open.hint")}</small></span>
 				</label>
 			{/each}
 		</div>
-		<p class="text-muted-foreground text-xs">{detail.visibility === "open" ? t("spaces.visibility.now.open") : t("spaces.visibility.now.private")}</p>
+		<p class="text-muted-foreground text-sm">{detail.visibility === "open" ? t("spaces.visibility.now.open") : t("spaces.visibility.now.private")}</p>
 	</fieldset>
 	<div class="border-border mt-4 flex justify-end border-t pt-4"><Button variant="outline" disabled={visibility === detail.visibility} onclick={() => (confirmOpen = true)}>{t("spaces.visibility.apply")}</Button></div>
 </SettingsPanel>
@@ -56,7 +56,7 @@
 	<form onsubmit={saveReadOnly} class="flex flex-col gap-2">
 		<label class="flex items-center gap-2 text-sm font-semibold" for="{uid}-ro"><input id="{uid}-ro" type="checkbox" role="switch" bind:checked={readOnly} aria-describedby="{uid}-ro-text" class="accent-primary size-4" />{t("spaces.readOnly")}</label>
 		<p id="{uid}-ro-text" class="text-muted-foreground text-sm">{t("spaces.readOnly.explain")}</p>
-		<p class="text-muted-foreground text-xs">{t("spaces.readOnly.independent")}</p>
+		<p class="text-muted-foreground text-sm">{t("spaces.readOnly.independent")}</p>
 		<div class="border-border mt-2 flex flex-wrap items-center justify-end gap-3 border-t pt-4">
 			<p role={roError ? "alert" : "status"} class="{roError ? 'text-destructive' : 'text-muted-foreground'} mr-auto text-sm empty:hidden">{roError || roSaved}</p>
 			<Button type="submit" variant="outline" disabled={roPending || readOnly === detail.readOnly}>{t("spaces.readOnly.save")}</Button>
@@ -68,5 +68,5 @@
 	{#snippet aside()}<Badge variant="outline" size="sm">{t("spaces.storage.cli")}</Badge>{/snippet}
 	<p class="text-sm font-semibold">{detail.storage === "own repo" ? t("spaces.storage.repo") : t("spaces.storage.instance")}</p>
 	{#if detail.storage === "instance"}<p class="text-muted-foreground mt-1 text-sm"><code>spaces/{detail.name}/</code></p>{/if}
-	<p class="text-muted-foreground mt-3 text-xs">{t("spaces.storage.readonly")}</p>
+	<p class="text-muted-foreground mt-3 text-sm">{t("spaces.storage.readonly")}</p>
 </SettingsPanel>

@@ -2,6 +2,7 @@
 	import { onMount, tick, untrack } from "svelte";
 	import { afterNavigate } from "$app/navigation";
 	import Icon from "#lib/components/icon.svelte";
+	import { clearLayers } from "#lib/layers.js";
 	import ActivityIndicator from "./activity-indicator.svelte";
 	import AnswerBlock from "./answer-block.svelte";
 	import AssistantDialogs from "./assistant-dialogs.svelte";
@@ -54,8 +55,13 @@
 		const d = dialog;
 		if (!d) return;
 		const want = assistant.open, modal = !docked;
-		if (d.open && (!want || d.matches(":modal") !== modal)) d.close();
-		if (want && !d.open) { if (modal) d.showModal(); else d.show(); void tick().then(() => area?.focus()); }
+		if (d.open && (!want || d.matches(":modal") !== modal)) {
+			// the focus was in the panel: it goes back to the toggle, whichever way the panel closed (Escape, close button, Ctrl+I, a link)
+			const held = d.contains(document.activeElement);
+			d.close();
+			if (!want && held) document.getElementById("assistant-toggle")?.focus();
+		}
+		if (want && !d.open) { if (modal) { clearLayers(d); d.showModal(); } else d.show(); void tick().then(() => area?.focus()); }
 		document.documentElement.style.setProperty("--assistant-width", want && docked ? `${width}px` : "0px");
 	});
 
@@ -233,7 +239,7 @@
 	{#if turn.draft?.length}{@render segments(turn.draft, fix)}{:else}<p class="text-sm break-words whitespace-pre-wrap" lang={contentLang}>{turn.partial}</p>{/if}
 {/snippet}
 
-<dialog bind:this={dialog} id={PANEL_ID} aria-labelledby="assistant-title" class="assistant" oncancel={(e) => { e.preventDefault(); close(); }}
+<dialog bind:this={dialog} id={PANEL_ID} aria-labelledby="assistant-title" class="assistant" data-stays oncancel={(e) => { e.preventDefault(); close(); }}
 	onkeydown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !dialog?.matches(":modal")) { e.preventDefault(); close(); } }}>
 	{#if docked}
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -296,7 +302,7 @@
 									<ul class="mt-1 space-y-1 text-sm">
 										{#each turn.answer.refs as r (`${r.space}/${r.id}`)}
 											<!-- the page of another space is that space's own site: an address outside this one's base, a full page load -->
-											<li><a href={`/s/${r.space}/wiki/${r.id}/`} class="inline-flex flex-wrap items-baseline gap-x-2 underline-offset-4 hover:underline" aria-label={t("spaces.ask.page", { title: r.title, space: r.space })}><span lang={contentLang}>{r.title}</span><code class="text-muted-foreground text-xs no-underline">{r.space}</code></a></li>
+											<li><a href={`/s/${r.space}/wiki/${r.id}/`} class="inline-flex flex-wrap items-baseline gap-x-2 underline-offset-4 hover:underline" aria-label={t("spaces.ask.page", { title: r.title, space: r.space })}><span lang={contentLang}>{r.title}</span><code class="text-muted-foreground text-sm no-underline">{r.space}</code></a></li>
 										{/each}
 									</ul>
 								{/if}
@@ -308,7 +314,7 @@
 										{/each}
 									</ul>
 								{/each}
-								<p class="text-muted-foreground mt-3 flex items-start gap-2 text-xs first:mt-0"><Icon name="generated" size={16} class="shrink-0" />{turn.answer.model ? t("assistant.ai", { model: turn.answer.model }) : t("assistant.ai.unknown")}</p>
+								<p class="text-muted-foreground mt-3 flex items-start gap-2 text-sm first:mt-0"><Icon name="generated" size={16} class="shrink-0" />{turn.answer.model ? t("assistant.ai", { model: turn.answer.model }) : t("assistant.ai.unknown")}</p>
 							</div>
 						</div>
 					{/if}
@@ -348,7 +354,7 @@
 					</button>
 				{/if}
 			</div>
-			<p id="assistant-hint" class="text-muted-foreground mt-1 text-xs {over ? 'text-destructive' : ''}">{over ? t("assistant.error.invalid", { max: MAX_QUESTION }) : assistant.pending ? t("assistant.busy") : t("assistant.hint")}</p>
+			<p id="assistant-hint" class="text-muted-foreground mt-1 text-sm {over ? 'text-destructive' : ''}">{over ? t("assistant.error.invalid", { max: MAX_QUESTION }) : assistant.pending ? t("assistant.busy") : t("assistant.hint")}</p>
 		</form>
 	</div>
 </dialog>

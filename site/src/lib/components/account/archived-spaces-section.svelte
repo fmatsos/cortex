@@ -61,7 +61,7 @@
 					<li class="flex flex-wrap items-center gap-3 p-4">
 						<div class="min-w-0 flex-1">
 							<p class="font-semibold [overflow-wrap:anywhere]" lang={contentLang}>{labelOf(row)}</p>
-							<p class="text-muted-foreground text-xs">{row.name}{#if day(row.archivedAt)}{" · "}{t("spaces.archived.on", { date: day(row.archivedAt) })}{/if}</p>
+							<p class="text-muted-foreground text-sm">{row.name}{#if day(row.archivedAt)}{" · "}{t("spaces.archived.on", { date: day(row.archivedAt) })}{/if}</p>
 							{#if row.content.length}<p class="mt-1.5 flex flex-wrap gap-1"><SpaceBadges content={row.content} /></p>{/if}
 						</div>
 						<Button variant="outline" onclick={() => ask(row)} aria-label={t("spaces.restore.of", { name: labelOf(row) })}><Icon name="recent" size={16} />{t("spaces.restore")}</Button>

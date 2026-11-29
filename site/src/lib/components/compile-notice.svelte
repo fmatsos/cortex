@@ -38,7 +38,7 @@
 					{compile.error}
 				{:else if summary}
 					{t("compile.summary", { done: summary.done, failed: summary.failed })}
-					{#if summary.lastError}<span class="mt-1 block break-words text-xs">{summary.lastError}</span>{/if}
+					{#if summary.lastError}<span class="mt-1 block break-words text-sm">{summary.lastError}</span>{/if}
 				{/if}
 			</Alert.Description>
 			<div class="col-start-2 mt-2 flex flex-wrap gap-2">

@@ -6,8 +6,8 @@
 	import { contentLang, t as tr } from "#lib/i18n/index.js";
 
 	// Side navigation column: the pages that cite this one (backlinks), then the pages to explore next.
-	// A destination appears only once; each related page carries its reasons: the tag icon (detail on hover), and as plain
-	// text under the title on touch screens, where there is no hover (C14). Screen readers get them once, as hidden text.
+	// A destination appears only once; each related page carries its reasons as plain text under the title (every pointer: nothing on
+	// hover only). Screen readers get them once, as hidden text.
 	// The focus ring is the design system's opaque outline (app.css), never a translucent ring.
 	let { backlinks, related }: { backlinks: Link[]; related: RelatedEntry[] } = $props();
 
@@ -22,20 +22,11 @@
 	<a href={toPage(l.id)} class="hover:bg-muted group -mx-2 flex items-start gap-2 rounded-md px-2 py-1.5">
 		<span class="min-w-0">
 			<span lang={contentLang} class="text-link group-hover:underline underline-offset-3 leading-snug">{l.title}</span>
-			<!-- reasons as discreet icons after the title: detail on hover, read in full by screen readers -->
-			<!-- only the tag icon is shown; the other reasons are still read by screen readers -->
-			{#each why as w (w.label)}
-				{#if w.icon === "tags"}
-					<span class="text-muted-foreground ml-1 inline-flex translate-y-0.5" title={w.label}>
-						<Icon name="tags" size={12} /><span class="sr-only">{tr("related.sharedTheme", { label: w.label })}</span>
-					</span>
-				{:else}
-					<span class="sr-only">, {w.label}{w.detail ? `${tr("common.colon")}${w.detail}` : ""}</span>
-				{/if}
-			{/each}
-			<!-- touch screens: the reasons in full, as text (the screen reader reads the hidden text above, not this copy) -->
+			<!-- the reasons in full, as text, for every pointer (no information on hover only); long ones wrap. One accessible copy: the
+			     hidden text read by screen readers; the visible copy is aria-hidden -->
 			{#if why.length}
-				<span class="text-muted-foreground mt-0.5 hidden text-xs leading-snug pointer-coarse:block" data-reasons aria-hidden="true">{why.map(reasonText).join(" · ")}</span>
+				<span class="sr-only">, {why.map(reasonText).join(" · ")}</span>
+				<span class="text-muted-foreground mt-0.5 block text-sm leading-snug [overflow-wrap:anywhere]" data-reasons aria-hidden="true">{why.map(reasonText).join(" · ")}</span>
 			{/if}
 		</span>
 	</a>

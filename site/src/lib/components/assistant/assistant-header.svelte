@@ -20,7 +20,7 @@
 		<div class="flex min-w-0 flex-1 items-center gap-3">
 			<h2 id="assistant-title" class="shrink-0 text-base leading-tight font-semibold">{t("assistant.title")}</h2>
 			<!-- always present, so that a change of its text is announced -->
-			<p aria-live="polite" data-conversation-state={state || "none"} class="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs leading-4">
+			<p aria-live="polite" data-conversation-state={state || "none"} class="text-muted-foreground flex min-w-0 items-center gap-1.5 text-sm leading-4">
 				{#if state}
 					<span aria-hidden="true" class="size-2 shrink-0 {state === 'unsaved' ? 'bg-warning-foreground' : 'bg-muted-foreground'}"></span>
 					<span class="truncate {state === 'unsaved' ? 'text-foreground' : ''}" title={t(`assistant.state.${state}`)}>{t(`assistant.state.${state}`)}</span>

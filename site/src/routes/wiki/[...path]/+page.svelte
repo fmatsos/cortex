@@ -102,14 +102,14 @@
 				{/if}
 				{#if features.review}
 					{#if !verified}
-						<TrustIcon icon="unverified" label={t("page.neverReviewed")} />
+						<TrustIcon icon="unverified" label={t("page.neverReviewed")} visible />
 					{:else if needsReview}
-						<TrustIcon icon="needs-review" label={t("page.needsReview")} />
+						<TrustIcon icon="needs-review" label={t("page.needsReview")} visible />
 					{:else}
-						<TrustIcon icon="verified" label={`${t("page.reviewedOn")} ${day(verified.at)} — ${t("page.reviewedBy", { by: verified.by })}`} />
+						<TrustIcon icon="verified" label={`${t("page.reviewedOn")} ${day(verified.at)} — ${t("page.reviewedBy", { by: verified.by })}`} visible />
 					{/if}
 				{/if}
-				{#if stale}<TrustIcon icon="stale" label={`${t("page.staleSince")} ${day(p.stale_after)}`} />{/if}
+				{#if stale}<TrustIcon icon="stale" label={`${t("page.staleSince")} ${day(p.stale_after)}`} visible />{/if}
 			</div>
 			<h1 lang={contentLang} class="font-display mt-3 text-3xl font-semibold tracking-tight">{p.title}</h1>
 			<p lang={contentLang} class="text-muted-foreground mt-2">{p.description}</p>
@@ -187,13 +187,13 @@
 			<dl class="space-y-2">
 				{#if p.generated}
 					<div class="flex items-start gap-2">
-						<div><dt class="text-muted-foreground text-xs">{t("page.writtenBy")}</dt><dd class="tabular-nums"><span class="font-medium">{actor(p.generated.by)}</span> · <time datetime={p.generated.at}>{day(p.generated.at)}</time></dd></div>
+						<div><dt class="text-muted-foreground text-sm">{t("page.writtenBy")}</dt><dd class="tabular-nums"><span class="font-medium">{actor(p.generated.by)}</span> · <time datetime={p.generated.at}>{day(p.generated.at)}</time></dd></div>
 					</div>
 				{/if}
 				{#if features.review}
 				<div class="flex items-start gap-2">
 					{#if verified}
-						<div><dt class="text-muted-foreground text-xs">{t("page.reviewer")}</dt><dd class="tabular-nums"><span class="font-medium">{actor(verified.by)}</span> · <time datetime={verified.at}>{day(verified.at)}</time></dd></div>
+						<div><dt class="text-muted-foreground text-sm">{t("page.reviewer")}</dt><dd class="tabular-nums"><span class="font-medium">{actor(verified.by)}</span> · <time datetime={verified.at}>{day(verified.at)}</time></dd></div>
 					{:else}
 						<div><dt class="sr-only">{t("page.review")}</dt><dd class="text-muted-foreground">{t("page.neverReviewedCap")}</dd></div>
 					{/if}

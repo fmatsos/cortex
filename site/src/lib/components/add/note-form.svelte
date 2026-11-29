@@ -177,7 +177,7 @@
 						{/each}
 					</div>
 					<Textarea id="{uid}-body" bind:ref={area} bind:value={draft.fields.body} rows={14} spellcheck lang={contentLang} class="min-h-64 font-mono" aria-invalid={bodyError ? "true" : undefined} aria-describedby="{uid}-body-hint {uid}-body-error" />
-					<p id="{uid}-body-hint" class="text-muted-foreground text-xs">{t("add.note.body.hint")}</p>
+					<p id="{uid}-body-hint" class="text-muted-foreground text-sm">{t("add.note.body.hint")}</p>
 					<p id="{uid}-body-error" role="alert" class="text-destructive text-sm empty:hidden">{bodyError}</p>
 				</div>
 				{#if mode === "preview"}
@@ -196,16 +196,16 @@
 			<div class="flex flex-col gap-2">
 				<label for="{uid}-why" class="text-sm font-semibold">{t("add.note.why.label")}</label>
 				<Input id="{uid}-why" bind:value={draft.fields.why} maxlength={300} autocomplete="off" aria-describedby="{uid}-why-hint" />
-				<p id="{uid}-why-hint" class="text-muted-foreground text-xs">{t("add.note.why.hint")}</p>
+				<p id="{uid}-why-hint" class="text-muted-foreground text-sm">{t("add.note.why.hint")}</p>
 			</div>
 
 			<div class="flex flex-col gap-2">
 				<FilePicker bind:files={attachments} label={t("add.note.attach.label")} hint={t("add.note.attach.hint")} />
-				{#if attachments.length}<p class="text-muted-foreground text-xs">{t("add.draft.files")}</p>{/if}
+				{#if attachments.length}<p class="text-muted-foreground text-sm">{t("add.draft.files")}</p>{/if}
 			</div>
 
 			<div class="border-border flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-				<p class="text-muted-foreground text-xs">{t("add.draft")}</p>
+				<p class="text-muted-foreground text-sm">{t("add.draft")}</p>
 				<Button type="submit" disabled={pending}><Icon name="kind-add" size={16} />{t("add.note.submit")}</Button>
 			</div>
 			<StatusMessage tone={draft.kept ? "muted" : "error"} class="empty:hidden">{draft.kept ? "" : t("add.draft.unsaved")}</StatusMessage>

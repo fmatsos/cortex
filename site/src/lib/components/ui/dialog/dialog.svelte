@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import { clearLayers } from "#lib/layers.js";
 	import { cn } from "#lib/utils.js";
 
 	// A modal dialog on the native `<dialog>` element: `showModal()` gives the top layer, the inert page behind, Escape and
@@ -22,7 +23,7 @@
 
 	$effect(() => {
 		if (!el) return;
-		if (open && !el.open) el.showModal();
+		if (open && !el.open) { clearLayers(el); el.showModal(); }
 		else if (!open && el.open) el.close();
 	});
 </script>

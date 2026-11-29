@@ -69,7 +69,7 @@
 		{@render heading(block.title)}
 		<dl class="grid gap-2 sm:grid-cols-2">
 			{#each block.items as f, i (i)}
-				<div class="rounded-md border px-3 py-2"><dt class="text-muted-foreground text-xs">{@html f.label}</dt><dd class="font-semibold">{@html fix(f.html)}</dd></div>
+				<div class="rounded-md border px-3 py-2"><dt class="text-muted-foreground text-sm">{@html f.label}</dt><dd class="font-semibold">{@html fix(f.html)}</dd></div>
 			{/each}
 		</dl>
 	{:else if block.type === "pages"}

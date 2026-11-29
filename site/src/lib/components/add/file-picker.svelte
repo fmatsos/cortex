@@ -31,12 +31,12 @@
 		<span class="text-muted-foreground text-sm">{t("add.resource.drop")}</span>
 		<input bind:this={picker} type="file" multiple accept={ACCEPT} hidden onchange={(e) => { add(e.currentTarget.files ?? []); e.currentTarget.value = ""; }} />
 	</div>
-	<p id="{uid}-hint" class="text-muted-foreground text-xs">{hint}</p>
+	<p id="{uid}-hint" class="text-muted-foreground text-sm">{hint}</p>
 	{#if files.length}
 		<ul class="flex flex-col gap-1 text-sm">
 			{#each files as f (f.name + f.size)}
 				<li class="bg-secondary border-border flex items-center justify-between gap-3 border px-3 py-1">
-					<span class="[overflow-wrap:anywhere]">{f.name} <span class="text-muted-foreground text-xs">({size(f.size)})</span></span>
+					<span class="[overflow-wrap:anywhere]">{f.name} <span class="text-muted-foreground text-sm">({size(f.size)})</span></span>
 					<Button type="button" variant="ghost" size="icon-sm" aria-label={t("add.resource.remove", { name: f.name })} onclick={() => (files = files.filter((g) => g !== f))}><Icon name="close-selection" size={16} /></Button>
 				</li>
 			{/each}

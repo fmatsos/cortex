@@ -16,7 +16,7 @@
 
 {#if here}
 	<div class="border-border/60 border-b">
-		<div class="mx-auto flex max-w-7xl flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2 text-xs lg:px-8">
+		<div class="mx-auto flex max-w-7xl flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2 text-sm lg:px-8">
 			<nav aria-label={t("spaces.context")} class="text-muted-foreground flex min-w-0 items-center gap-1.5">
 				<Icon name="space" size={16} />
 				<a href={toRoute("/")} class="hover:text-foreground min-w-0 truncate underline-offset-4 hover:underline">{labelOf(here)}</a>

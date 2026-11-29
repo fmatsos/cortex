@@ -37,12 +37,12 @@
 					{#each spaces.list as s (s.name)}
 						<li><label class="flex min-h-9 cursor-pointer items-center gap-2 text-sm pointer-coarse:min-h-11">
 							<input type="checkbox" class="accent-primary size-4" checked={picked.includes(s.name)} onchange={(e) => toggle(s.name, e.currentTarget.checked)} />
-							<span>{labelOf(s)} <span class="text-muted-foreground text-xs">{s.name}</span></span>
+							<span>{labelOf(s)} <span class="text-muted-foreground text-sm">{s.name}</span></span>
 							<span class="flex gap-1"><SpaceBadges content={s.content} readOnly={s.readOnly} /></span>
 						</label></li>
 					{/each}
 				</ul>
-				{#if kind === "ask" && !picked.length}<p class="text-muted-foreground mt-2 text-xs" role="status">{t("spaces.ask.none")}</p>{/if}
+				{#if kind === "ask" && !picked.length}<p class="text-muted-foreground mt-2 text-sm" role="status">{t("spaces.ask.none")}</p>{/if}
 			</div>
 		{/if}
 	</fieldset>

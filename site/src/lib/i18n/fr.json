@@ -62,7 +62,6 @@
 	"actions.reviewFailed": "Échec de la validation : {error}",
 	"actions.menu": "Actions",
 	"actions.readOriginal": "Lire la source originale",
-	"actions.viewInGraph": "Voir dans le graphe",
 	"build.reload": "Recharger",
 	"build.updated": "Site mis à jour",
 	"build.updating": "Mise à jour du site…",
@@ -1464,5 +1463,19 @@
 	"ds.receipt.link": "Lien ajouté, en attente de compilation : https://example.org/article",
 	"ds.receipt.failed": "2 fichiers : non ajoutés : l'espace n'accepte pas ce type de fichier.",
 	"ds.queue.current": "Point produit : mémoire des agents",
-	"ds.queue.error": "a2-bad : la compilation s'est terminée avec le code 1"
+	"ds.queue.error": "a2-bad : la compilation s'est terminée avec le code 1",
+	"capability.signed-out.title": "Connectez-vous pour continuer",
+	"capability.signed-out.text": "Cette action demande un compte sur ce site.",
+	"capability.read-only.title": "Cet espace est en lecture seule",
+	"capability.readOnly.titleSpace": "{space} est en lecture seule",
+	"capability.read-only.text": "L'ajout, la compilation et la validation sont désactivés. La lecture, les favoris et les parcours enregistrés restent disponibles.",
+	"capability.no-server.title": "Indisponible sur une copie statique",
+	"capability.no-server.text": "Cette copie du site n'a pas de serveur derrière elle, ou le serveur est injoignable. La lecture et la recherche fonctionnent toujours.",
+	"capability.not-member.title": "Non ouvert à votre compte",
+	"capability.not-member.text": "Votre compte n'est pas membre de cet espace.",
+	"capability.not-member.textSpace": "Votre compte n'est pas membre de {space}.",
+	"invite.invalid.title": "Cette invitation n'est pas utilisable",
+	"invite.unavailable.title": "La connexion n'est pas disponible ici",
+	"ds.capability.signIn": "Se connecter avec GitHub",
+	"search.addIt": "L'ajouter à l'espace"
 }

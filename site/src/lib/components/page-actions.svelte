@@ -134,7 +134,7 @@
 			</Button>
 			<Button variant="outline" size="sm" class="justify-start sm:justify-center" href="{toRoute('/graph')}{graphFocus(id)}">
 				<Icon name="graph" size={16} />
-				{t("actions.viewInGraph")}
+				{t("nav.explore")}
 			</Button>
 		</div>
 	</div>

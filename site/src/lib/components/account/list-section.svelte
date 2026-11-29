@@ -2,9 +2,8 @@
 	import type { Snippet } from "svelte";
 	import Icon from "#lib/components/icon.svelte";
 	import type { IconName } from "#lib/icons.js";
-	import * as Alert from "#lib/components/ui/alert/index.js";
 	import { Button } from "#lib/components/ui/button/index.js";
-	import * as Empty from "#lib/components/ui/empty/index.js";
+	import { StatePanel } from "#lib/components/ui/state-panel/index.js";
 	import { t } from "#lib/i18n/index.js";
 
 	// The shell of a list of the account page (conversations, journeys): a surface with its heading, a count announced in an
@@ -30,23 +29,15 @@
 	</header>
 	{#if failed}
 		<div class="p-4">
-			<Alert.Root variant="destructive">
-				<Icon name="error" size={16} />
-				<Alert.Title>{t("account.loadFailed")}</Alert.Title>
-				<Alert.Description class="text-destructive"><Button variant="outline" size="sm" class="mt-2" onclick={onretry}><Icon name="retry" size={16} />{t("common.retry")}</Button></Alert.Description>
-			</Alert.Root>
+			<StatePanel tone="error" title={t("account.loadFailed")}>
+				{#snippet actions()}<Button variant="outline" size="sm" onclick={onretry}><Icon name="retry" size={16} />{t("common.retry")}</Button>{/snippet}
+			</StatePanel>
 		</div>
 	{:else if loading && empty}
-		<p class="text-muted-foreground p-4 text-sm"><Icon name="retry" size={16} class="mr-1 inline motion-safe:animate-spin" />{t("account.loading")}</p>
+		<div class="p-4"><StatePanel tone="loading" title={t("account.loading")} /></div>
 	{:else if empty && emptyTitle}
 		<div class="p-4">
-			<Empty.Root>
-				<Empty.Header>
-					<Empty.Media variant="icon"><Icon name={icon} size={20} /></Empty.Media>
-					<Empty.Title>{emptyTitle}</Empty.Title>
-					<Empty.Description>{emptyText}</Empty.Description>
-				</Empty.Header>
-			</Empty.Root>
+			<StatePanel {icon} title={emptyTitle}>{emptyText}</StatePanel>
 		</div>
 	{:else}
 		<ul class="divide-border divide-y">{@render children()}</ul>

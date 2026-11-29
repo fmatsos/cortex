@@ -41,7 +41,7 @@
 							<span class="min-w-0 flex-1">
 								<span class="font-medium">{@html item.html}</span>
 								<span class="text-muted-foreground line-clamp-2 block break-words">{@html item.snippet}</span>
-								{#if item.sub}<span class="text-muted-foreground block text-xs">{item.sub}</span>{/if}
+								{#if item.sub}<span class="text-muted-foreground block text-sm">{item.sub}</span>{/if}
 							</span>
 							<kbd class="text-muted-foreground hidden shrink-0 border px-1 text-xs sm:block pointer-coarse:hidden">{t("assistant.askKey", { key: mod })}</kbd>
 						</span>

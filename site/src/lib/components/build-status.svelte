@@ -42,7 +42,7 @@
 				<span class="dot"></span>
 			</button>
 			<!-- the button's label says it: the tooltip is for the eyes (hover, focus) -->
-			<span role="tooltip" aria-hidden="true" class="tip bg-popover text-popover-foreground border-input shadow-overlay border px-2 py-1 text-xs">{t("build.updating")}</span>
+			<span role="tooltip" aria-hidden="true" class="tip bg-popover text-popover-foreground border-input shadow-overlay border px-2 py-1 text-sm">{t("build.updating")}</span>
 		</span>
 	{/if}
 

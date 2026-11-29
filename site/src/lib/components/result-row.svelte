@@ -6,6 +6,8 @@
 	import StatusBadge from "#lib/components/status-badge.svelte";
 	import TrustIcon from "#lib/components/trust-icon.svelte";
 	import TypeBadge from "#lib/components/type-badge.svelte";
+	import { graphFocus } from "#lib/article.js";
+	import { toRoute } from "#lib/links.js";
 	import { favs } from "#lib/favs.svelte.js";
 	import { typeColor, typeIcon, typeLabel } from "#lib/type-meta.js";
 	import { contentLang, t as tr } from "#lib/i18n/index.js";
@@ -28,6 +30,7 @@
 		doc: RowDoc; href?: string; titleHtml?: string; descriptionHtml?: string; snippetHtml?: string;
 		compact?: boolean; selected?: boolean; showFav?: boolean; showType?: boolean; note?: string; space?: string; reload?: boolean; onopen?: () => void;
 	} = $props();
+	const uid = $props.id();
 	const fav = $derived(favs.has(doc.id));
 	const showStatus = $derived(!!doc.status && doc.status !== "stable");
 	const hasDesc = $derived(descriptionHtml !== undefined ? descriptionHtml !== "" : !!doc.description);
@@ -85,7 +88,7 @@
 	<div class="flex items-start gap-2">
 		<div class="min-w-0 max-w-[80ch] flex-1">
 			<div class="text-base">
-				{#if href}<a {href} lang={contentLang} data-row-action="open" data-sveltekit-reload={reload ? "" : undefined} class="text-link link-content font-medium underline-offset-4 hover:underline" onclick={onopen}>{@render title()}</a>{:else}<span lang={contentLang} class="font-medium">{@render title()}</span>{/if}
+				{#if href}<a {href} lang={contentLang} id="{uid}-title" data-row-action="open" data-sveltekit-reload={reload ? "" : undefined} class="text-link link-content font-medium underline-offset-4 hover:underline" onclick={onopen}>{@render title()}</a>{:else}<span lang={contentLang} class="font-medium">{@render title()}</span>{/if}
 			</div>
 			<!-- showType=false in a list already grouped by type (home columns); line hidden if empty -->
 			<div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
@@ -102,6 +105,13 @@
 				</button>
 			{/if}
 		</div>
+		<!-- "Explore links": the graph centred on this page. A sibling of the title link, never inside it. Not for a page of another space
+		     (the graph is the one of the current space). -->
+		{#if !space}
+			<Button variant="ghost" size="icon" href="{toRoute('/graph')}{graphFocus(doc.id)}" data-row-action="explore" aria-label={tr("nav.explore")} aria-describedby="{uid}-title" title={tr("nav.explore")}>
+				<Icon name="graph" size={20} class="text-muted-foreground" />
+			</Button>
+		{/if}
 		{#if showFav}
 			<Button variant="ghost" size="icon" data-row-action="fav" aria-pressed={fav} aria-label={tr("fav.toggleLabel", { title: doc.title })} title={tr("fav.title")} onclick={() => favs.toggle(doc.id)}>
 				<Icon name="star" size={20} filled={fav} class={fav ? "text-favorite" : "text-muted-foreground"} />

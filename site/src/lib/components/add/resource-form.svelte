@@ -88,23 +88,23 @@
 			<div class="flex flex-col gap-2">
 				<label for="{uid}-url" class="text-sm font-semibold">{t("add.resource.url.label")}</label>
 				<Input id="{uid}-url" bind:ref={urlField} bind:value={draft.fields.url} type="url" inputmode="url" autocomplete="off" spellcheck={false} aria-invalid={urlError ? "true" : undefined} aria-describedby="{uid}-url-hint {uid}-url-error" />
-				<p id="{uid}-url-hint" class="text-muted-foreground text-xs">{t("add.resource.url.hint")}</p>
+				<p id="{uid}-url-hint" class="text-muted-foreground text-sm">{t("add.resource.url.hint")}</p>
 				<p id="{uid}-url-error" role="alert" class="text-destructive text-sm empty:hidden">{urlError}</p>
 			</div>
 
 			<div class="flex flex-col gap-2">
 				<FilePicker bind:files label={t("add.resource.files.label")} hint={t("add.resource.files.hint")} error={emptyError} />
-				{#if files.length}<p class="text-muted-foreground text-xs">{t("add.draft.files")}</p>{/if}
+				{#if files.length}<p class="text-muted-foreground text-sm">{t("add.draft.files")}</p>{/if}
 			</div>
 
 			<div class="flex flex-col gap-2">
 				<label for="{uid}-why" class="text-sm font-semibold">{t("add.resource.why.label")}</label>
 				<Input id="{uid}-why" bind:value={draft.fields.why} maxlength={300} autocomplete="off" aria-describedby="{uid}-why-hint" />
-				<p id="{uid}-why-hint" class="text-muted-foreground text-xs">{t("add.resource.why.hint")}</p>
+				<p id="{uid}-why-hint" class="text-muted-foreground text-sm">{t("add.resource.why.hint")}</p>
 			</div>
 
 			<div class="border-border flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-				<p class="text-muted-foreground text-xs">{t("add.resource.draft")}</p>
+				<p class="text-muted-foreground text-sm">{t("add.resource.draft")}</p>
 				<Button type="submit" disabled={pending}><Icon name="kind-add" size={16} />{t("add.resource.submit")}</Button>
 			</div>
 			<StatusMessage tone={draft.kept ? "muted" : "error"} class="empty:hidden">{draft.kept ? "" : t("add.draft.unsaved")}</StatusMessage>

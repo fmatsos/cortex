@@ -23,7 +23,7 @@
 {#if spaces.available && row}
 	<div data-destination class="border-border flex flex-wrap items-center justify-between gap-3 border p-3">
 		<div class="flex min-w-0 flex-col gap-1">
-			<span class="text-muted-foreground text-xs">{t("add.destination.label")}</span>
+			<span class="text-muted-foreground text-sm">{t("add.destination.label")}</span>
 			<p class="flex flex-wrap items-center gap-2"><strong class="[overflow-wrap:anywhere]">{labelOf(row)}</strong><SpaceBadges content={row.content} readOnly={row.readOnly} /></p>
 		</div>
 		{#if options.length > 1}

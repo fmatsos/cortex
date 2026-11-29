@@ -37,6 +37,7 @@
 	import * as Sheet from "#lib/components/ui/sheet/index.js";
 	import { StatusMessage } from "#lib/components/ui/status-message/index.js";
 	import { StatePanel } from "#lib/components/ui/state-panel/index.js";
+	import CapabilityNotice from "#lib/components/capability-notice.svelte";
 	import CaptureReceipt from "#lib/components/add/capture-receipt.svelte";
 	import CompileQueue from "#lib/components/compile-queue.svelte";
 
@@ -540,6 +541,16 @@
 				</StatePanel>
 				<StatePanel tone="loading" title={t("ds.panel.loading")} />
 			</div>
+		</div>
+
+		<h3 id="c-capability" class={h3}>Capability notice</h3>
+		<div class="grid gap-4 md:grid-cols-2">
+			<CapabilityNotice kind="signed-out">
+				{#snippet action()}<Button size="sm"><Icon name="sign-in" size={16} />{t("ds.capability.signIn")}</Button>{/snippet}
+			</CapabilityNotice>
+			<CapabilityNotice kind="read-only" space={t("ds.receipt.space")} />
+			<CapabilityNotice kind="no-server" />
+			<CapabilityNotice kind="not-member" space={t("ds.receipt.space")} />
 		</div>
 
 		<h3 id="c-capture" class={h3}>Capture receipt, Compile queue</h3>

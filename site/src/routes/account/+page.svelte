@@ -9,7 +9,8 @@
 	import { spaces } from "#lib/spaces.svelte.js";
 	import Icon from "#lib/components/icon.svelte";
 	import { Button } from "#lib/components/ui/button/index.js";
-	import * as Empty from "#lib/components/ui/empty/index.js";
+	import CapabilityNotice from "#lib/components/capability-notice.svelte";
+	import { StatePanel } from "#lib/components/ui/state-panel/index.js";
 	import { toRoute } from "#lib/links.js";
 	import { t } from "#lib/i18n/index.js";
 
@@ -25,7 +26,7 @@
 	<h1 class="text-3xl font-semibold tracking-tight">{t("account.mine")}</h1>
 
 	{#if !account.ready}
-		<p class="text-muted-foreground text-sm" role="status"><Icon name="retry" size={16} class="mr-1 inline motion-safe:animate-spin" />{t("account.loading")}</p>
+		<StatePanel tone="loading" title={t("account.loading")} />
 	{:else if me}
 		<section aria-label={t("account.identity")} class="border-border bg-card shadow-surface flex flex-col gap-4 border p-4 sm:flex-row sm:items-center sm:justify-between">
 			<div class="flex min-w-0 items-center gap-3">
@@ -51,21 +52,17 @@
 			void goto(toRoute("/"), { invalidateAll: true });
 		}} />
 	{:else}
-		<Empty.Root>
-			<Empty.Header>
-				<Empty.Media variant="icon"><Icon name="account" size={20} /></Empty.Media>
-				<Empty.Title>{account.methods.length ? t("account.signedOut.title") : t("account.unavailable.title")}</Empty.Title>
-				<Empty.Description>{account.methods.length ? t("account.signedOut.text") : t("account.unavailable.text")}</Empty.Description>
-			</Empty.Header>
-			{#if account.methods.length}
-				<Empty.Content>
-					<div class="flex flex-wrap justify-center gap-2">
-						{#each account.methods as provider (provider.id)}
-							<Button onclick={() => account.signIn(provider.id)}><Icon name="sign-in" size={16} />{t("account.signInWith", { label: provider.label })}</Button>
-						{/each}
-					</div>
-				</Empty.Content>
-			{/if}
-		</Empty.Root>
+		{#if account.methods.length}
+			<CapabilityNotice kind="signed-out" title={t("account.signedOut.title")}>
+				{t("account.signedOut.text")}
+				{#snippet action()}
+					{#each account.methods as provider (provider.id)}
+						<Button onclick={() => account.signIn(provider.id)}><Icon name="sign-in" size={16} />{t("account.signInWith", { label: provider.label })}</Button>
+					{/each}
+				{/snippet}
+			</CapabilityNotice>
+		{:else}
+			<CapabilityNotice kind="no-server" title={t("account.unavailable.title")}>{t("account.unavailable.text")}</CapabilityNotice>
+		{/if}
 	{/if}
 </div>

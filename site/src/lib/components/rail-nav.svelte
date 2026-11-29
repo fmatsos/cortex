@@ -10,7 +10,9 @@
 	let { main, tools, onpick }: { main: NavItem[]; tools: NavItem[]; onpick?: (e: MouseEvent, item: NavItem) => void } = $props();
 </script>
 
-<nav aria-label={t("nav.label")} class="rail bg-background">
+<!-- .rail stretches to the full height of the shell and carries the background and the border; the nav inside is the sticky, scrollable part -->
+<div class="rail bg-background">
+<nav aria-label={t("nav.label")} class="rail-nav">
 	<ul>
 		{#each main as item (item.href)}<li><NavLink {item} variant="rail" rail {onpick} /></li>{/each}
 	</ul>
@@ -19,6 +21,7 @@
 		{#each tools as item (item.href)}<li><NavLink {item} variant="rail" rail {onpick} /></li>{/each}
 	</ul>
 </nav>
+</div>
 
 <style>
 	.rail {
@@ -27,15 +30,16 @@
 	@media (min-width: 56rem) {
 		.rail {
 			display: block;
-			position: sticky;
-			top: calc(var(--anchor-offset, 4.25rem) - 0.5rem);
-			align-self: flex-start;
 			flex: none;
 			width: 3.5rem;
+			border-right: 1px solid var(--border);
+		}
+		.rail-nav {
+			position: sticky;
+			top: calc(var(--anchor-offset, 4.25rem) - 0.5rem);
 			max-height: calc(100dvh - var(--anchor-offset, 4.25rem) + 0.5rem);
 			overflow-y: auto;
 			padding-block: 0.5rem;
-			border-right: 1px solid var(--border);
 		}
 	}
 	@media (min-width: 90rem) {

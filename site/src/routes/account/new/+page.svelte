@@ -2,9 +2,10 @@
 	import { account } from "#lib/account.svelte.js";
 	import { ApiError } from "#lib/api.js";
 	import ContentChoices from "#lib/components/account/content-choices.svelte";
+	import CapabilityNotice from "#lib/components/capability-notice.svelte";
 	import Icon from "#lib/components/icon.svelte";
 	import { Button } from "#lib/components/ui/button/index.js";
-	import * as Empty from "#lib/components/ui/empty/index.js";
+	import { StatePanel } from "#lib/components/ui/state-panel/index.js";
 	import { Input } from "#lib/components/ui/input/index.js";
 	import { toRoute } from "#lib/links.js";
 	import { slugProblem, spaces, type Content } from "#lib/spaces.svelte.js";
@@ -49,31 +50,31 @@
 	</div>
 
 	{#if !account.ready || !spaces.loaded}
-		<p class="text-muted-foreground text-sm" role="status"><Icon name="retry" size={16} class="mr-1 inline motion-safe:animate-spin" />{t("account.loading")}</p>
+		<StatePanel tone="loading" title={t("account.loading")} />
 	{:else if account.me && spaces.available && spaces.canCreate}
 		<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
 			<form onsubmit={create} novalidate class="border-border bg-card shadow-surface flex flex-col gap-6 border p-4 sm:p-6">
 				<div class="flex flex-col gap-2">
 					<label for="{uid}-slug" class="text-sm font-semibold">{t("spaces.slug.label")}</label>
 					<Input id="{uid}-slug" bind:value={slug} maxlength={40} required autocomplete="off" spellcheck={false} aria-invalid={slugError ? "true" : undefined} aria-describedby="{uid}-slug-hint {uid}-slug-error" onblur={() => (slugTouched = true)} />
-					<p id="{uid}-slug-hint" class="text-muted-foreground text-xs">{t("spaces.slug.hint")}</p>
+					<p id="{uid}-slug-hint" class="text-muted-foreground text-sm">{t("spaces.slug.hint")}</p>
 					<p id="{uid}-slug-error" role="alert" class="text-destructive text-sm empty:hidden">{slugError}</p>
 				</div>
 				<div class="flex flex-col gap-2">
 					<label for="{uid}-title" class="text-sm font-semibold">{t("spaces.title.label")}</label>
 					<Input id="{uid}-title" bind:value={title} maxlength={120} autocomplete="off" aria-describedby="{uid}-title-hint" />
-					<p id="{uid}-title-hint" class="text-muted-foreground text-xs">{t("spaces.title.hint")}</p>
+					<p id="{uid}-title-hint" class="text-muted-foreground text-sm">{t("spaces.title.hint")}</p>
 				</div>
 				<ContentChoices bind:value={content} invalid={submitted} />
 				<div class="flex flex-col gap-2">
 					<p class="text-sm font-semibold">{t("spaces.visibility.atCreation")}</p>
-					<p class="bg-secondary border-border flex items-center gap-2 border px-3 py-2 text-sm"><Icon name="account" size={18} /><strong>{t("spaces.visibility.private")}</strong><span class="text-muted-foreground ml-auto text-xs">{t("spaces.visibility.onlyYou")}</span></p>
-					<p class="text-muted-foreground text-xs">{t("spaces.visibility.notice")}</p>
+					<p class="bg-secondary border-border flex items-center gap-2 border px-3 py-2 text-sm"><Icon name="account" size={18} /><strong>{t("spaces.visibility.private")}</strong><span class="text-muted-foreground ml-auto text-sm">{t("spaces.visibility.onlyYou")}</span></p>
+					<p class="text-muted-foreground text-sm">{t("spaces.visibility.notice")}</p>
 				</div>
 				<div class="flex flex-col gap-2">
 					<p class="text-sm font-semibold">{t("spaces.url.label")}</p>
 					<output class="bg-secondary border-border border px-3 py-2 text-sm [overflow-wrap:anywhere]" aria-live="polite">/s/<strong>{slug || t("spaces.url.placeholder")}</strong>/</output>
-					<p class="text-muted-foreground text-xs">{t("spaces.storage.note")}</p>
+					<p class="text-muted-foreground text-sm">{t("spaces.storage.note")}</p>
 				</div>
 				<div class="border-border flex flex-wrap items-center justify-end gap-3 border-t pt-4">
 					<Button href={toRoute("/account")} variant="outline">{t("common.cancel")}</Button>
@@ -88,12 +89,10 @@
 			</aside>
 		</div>
 	{:else}
-		<Empty.Root>
-			<Empty.Header>
-				<Empty.Media variant="icon"><Icon name="space" size={20} /></Empty.Media>
-				<Empty.Title>{account.me ? t("spaces.create.denied.title") : t("account.signedOut.title")}</Empty.Title>
-				<Empty.Description>{account.me ? t("spaces.create.denied.text") : t("account.signedOut.text")}</Empty.Description>
-			</Empty.Header>
-		</Empty.Root>
+		{#if account.me}
+			<CapabilityNotice kind="not-member" title={t("spaces.create.denied.title")}>{t("spaces.create.denied.text")}</CapabilityNotice>
+		{:else}
+			<CapabilityNotice kind="signed-out" title={t("account.signedOut.title")}>{t("account.signedOut.text")}</CapabilityNotice>
+		{/if}
 	{/if}
 </div>

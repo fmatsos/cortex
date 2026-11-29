@@ -33,7 +33,7 @@
 			<table class="w-full border-collapse text-left text-sm">
 				<caption class="sr-only">{t("spaces.table.caption")}</caption>
 				<thead class="max-md:sr-only">
-					<tr class="bg-secondary text-muted-foreground text-xs">
+					<tr class="bg-secondary text-muted-foreground text-sm">
 						<th scope="col" class="px-4 py-3 font-medium">{t("spaces.col.space")}</th>
 						<th scope="col" class="px-4 py-3 font-medium">{t("spaces.col.access")}</th>
 						<th scope="col" class="px-4 py-3 font-medium">{t("spaces.col.storage")}</th>
@@ -47,14 +47,14 @@
 						<tr class="border-border border-t max-md:grid max-md:grid-cols-2 max-md:gap-x-2 max-md:p-2">
 							<td class="px-4 py-4 align-middle max-md:col-span-full max-md:p-2">
 								<a href={slugUrl(space.name)} data-sveltekit-reload class="text-link link-content inline-flex items-center gap-1.5 text-base font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline"><Icon name="space" size={18} />{labelOf(space)}</a>
-								<span class="text-muted-foreground mt-1 block text-xs">{space.name} · <code>/s/{space.name}/</code></span>
+								<span class="text-muted-foreground mt-1 block text-sm">{space.name} · <code>/s/{space.name}/</code></span>
 								<span class="mt-1.5 flex flex-wrap gap-1"><SpaceBadges {content} readOnly={space.readOnly || (d?.readOnly ?? false)} current={space.name === spaces.current} /></span>
 							</td>
-							<td class="px-4 py-4 align-middle max-md:p-2 max-md:before:text-muted-foreground max-md:before:mb-1 max-md:before:block max-md:before:text-xs max-md:before:content-[attr(data-label)]" data-label={t("spaces.col.visibility")}>
+							<td class="px-4 py-4 align-middle max-md:p-2 max-md:before:text-muted-foreground max-md:before:mb-1 max-md:before:block max-md:before:text-sm max-md:before:content-[attr(data-label)]" data-label={t("spaces.col.visibility")}>
 								<SpaceBadges visibility={d?.visibility ?? "open"} size="default" />
-								<span class="text-muted-foreground mt-1 block text-xs">{d ? (d.visibility === "open" ? t("spaces.people.open") : t("spaces.people.members", { count: d.members.length })) : t("spaces.people.open")}</span>
+								<span class="text-muted-foreground mt-1 block text-sm">{d ? (d.visibility === "open" ? t("spaces.people.open") : t("spaces.people.members", { count: d.members.length })) : t("spaces.people.open")}</span>
 							</td>
-							<td class="px-4 py-4 align-middle max-md:p-2 max-md:before:text-muted-foreground max-md:before:mb-1 max-md:before:block max-md:before:text-xs max-md:before:content-[attr(data-label)]" data-label={t("spaces.col.storage")}>
+							<td class="px-4 py-4 align-middle max-md:p-2 max-md:before:text-muted-foreground max-md:before:mb-1 max-md:before:block max-md:before:text-sm max-md:before:content-[attr(data-label)]" data-label={t("spaces.col.storage")}>
 								{#if d}{d.storage === "own repo" ? t("spaces.storage.repo") : t("spaces.storage.instance")}{:else}<span class="text-muted-foreground">{t("spaces.storage.unknown")}</span>{/if}
 							</td>
 							<td class="px-4 py-4 align-middle max-md:col-span-full max-md:p-2" data-label={t("spaces.col.actions")}>
@@ -73,5 +73,5 @@
 			</table>
 		</div>
 	{/if}
-	<p class="text-muted-foreground border-border border-t p-4 text-xs">{t("spaces.note")}</p>
+	<p class="text-muted-foreground border-border border-t p-4 text-sm">{t("spaces.note")}</p>
 </section>

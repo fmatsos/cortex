@@ -44,6 +44,8 @@
 	}
 
 	function beforetoggle(e: Event) {
+		// a modal dialog is open and this menu is not inside it: no second layer over it (a menu opened from script or by a shortcut)
+		if ((e as ToggleEvent).newState === "open" && [...document.querySelectorAll("dialog:modal")].some((d) => !d.contains(ref))) { e.preventDefault(); return; }
 		if ((e as ToggleEvent).newState === "closed") focusWasInside = !!ref?.contains(document.activeElement);
 	}
 	function toggle(e: Event) {
