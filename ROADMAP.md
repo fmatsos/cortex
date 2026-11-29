@@ -38,6 +38,8 @@ What is planned, not started. Done work lives in the git history; design in `doc
 
 **Decided:** the app is the SvelteKit site packaged with [Capacitor](https://capacitorjs.com/), for Android and iOS. One front end: the site, its offline service worker, its spaces and its i18n are reused as they are; the logic in plain TypeScript (`site/src/lib/*.ts`) stays shared. The site stays on SvelteKit.
 
+**Status:** step 1 (scaffold, Android) is done: Capacitor (`@capacitor/core`, `cli`, `android`, `ios`) as dev dependencies, `capacitor.config.json` (`com.fmatsos.cortex`, web assets from `.cortex/mobile-www`), `bun run mobile:web` (`cortex export` of `CORTEX_ROOT`, the UI fixture by default) and `bun run mobile:sync` (export, then `cap sync`), and the generated `android/` project. Remaining: make the exported site work under the Capacitor origin (API base URL and bearer tokens instead of the cookie session, service worker and offline spaces, directory URLs and the 404 shell under the bundled server), build and run the APK (needs a JDK and the Android SDK), the iOS project (`bunx cap add ios`, builds on macOS only), the share sheet plugin, notifications.
+
 **To build:**
 
 - Accounts through Better Auth tokens (`bearer` plugin) instead of the session cookie, since the app is not served from the instance's origin.

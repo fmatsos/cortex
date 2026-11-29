@@ -19,7 +19,9 @@
     "test": "bun test",
     "test:ui": "playwright test",
     "design": "bun scripts/build-design.ts",
-    "icons": "bun scripts/build-icons.ts"
+    "icons": "bun scripts/build-icons.ts",
+    "mobile:web": "CORTEX_ROOT=${CORTEX_ROOT:-$PWD/tests/ui/fixture} bun src/cortex.ts export --out $PWD/.cortex/mobile-www",
+    "mobile:sync": "bun run mobile:web && cap sync"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.318",
@@ -60,6 +62,10 @@
     "onnxruntime-web": "file:./src/stubs/onnxruntime-web"
   },
   "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/ios": "^8.6.3",
     "@phosphor-icons/core": "2.1.1",
     "@playwright/test": "^1.65.1",
     "@types/bun": "^1.4.4",
