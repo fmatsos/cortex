@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ActivityTabs from "#lib/components/activity-tabs.svelte";
 	import { tick } from "svelte";
 	import { afterNavigate, goto } from "$app/navigation";
 	import ChipButton from "#lib/components/chip-button.svelte";
@@ -39,6 +40,7 @@
 
 <svelte:head><title>{tr("nav.tags")} · Cortex</title></svelte:head>
 
+<ActivityTabs current="tags" />
 <h1 class="text-3xl font-semibold tracking-tight">{tr("nav.tags")}</h1>
 <div class="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3">
 	<div class="w-full max-w-sm">

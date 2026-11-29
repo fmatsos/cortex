@@ -97,7 +97,7 @@ test("a probe lost to the network is asked again at the next page view, and the 
   await expect(page.getByRole("menuitem", { name: /^(Open the queue|Ouvrir la file d'attente)$/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   net.down = false;
-  await page.locator('header nav a[href$="/tags/"]').first().evaluate((a: HTMLElement) => a.click()); // a client-side navigation: no reload, the probe is asked again
+  await page.locator('nav a[href$="/changes/"]').first().evaluate((a: HTMLElement) => a.click()); // a client-side navigation: no reload, the probe is asked again
   await trigger(page).click();
   const open = page.getByRole("menuitem", { name: /^(Open the queue|Ouvrir la file d'attente)$/ });
   await expect(open).toBeVisible();

@@ -100,7 +100,7 @@ test.describe("menu", () => {
     await trigger(page).click();
     await lang("Français").click();
     await expect(page.locator("html")).toHaveAttribute("lang", "fr");
-    await expect(page.getByRole("navigation").first().getByRole("link", { name: "Recherche", exact: true })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: /^Navigation principale/ }).getByRole("link", { name: "Recherche", exact: true })).toBeVisible();
     await expect(trigger(page)).toHaveText("Préférences");
     await expect(trigger(page)).toBeFocused();
     await page.reload();
@@ -109,7 +109,7 @@ test.describe("menu", () => {
     await expect(lang("Français")).toHaveAttribute("aria-checked", "true");
     await lang("English").click();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await expect(page.getByRole("navigation").first().getByRole("link", { name: "Search", exact: true })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: /^Main navigation/ }).getByRole("link", { name: "Search", exact: true })).toBeVisible();
     await expect(trigger(page)).toHaveText("Preferences");
     // the default entry names the export's language
     await trigger(page).click();

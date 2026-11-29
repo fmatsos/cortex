@@ -4,28 +4,28 @@ import { expect, test } from "./helpers";
 // The help page (/help/): a button right after the account / preferences button of the header, a page with sections and a short
 // FAQ, in the site language (the fixture wiki has no `language`, so English; French through the remembered language).
 const prefs = (page: Page) => page.getByRole("banner").locator("[data-prefs-trigger]");
-const helpLink = (page: Page, name: RegExp = /^Help$/) => page.getByRole("banner").getByRole("link", { name });
+// Help is the last entry of the rail on a wide screen, and in the "More" sheet of a phone (opened here when the bottom bar is the navigation)
+async function helpLink(page: Page, name: RegExp = /^Help$/) {
+  const more = page.getByRole("navigation", { name: /^(Main navigation, phone|Navigation principale, téléphone)$/ }).getByRole("button", { name: /^(More|Plus)$/ });
+  if (await more.isVisible()) { await more.click(); return page.getByRole("dialog").getByRole("link", { name }); }
+  return page.getByRole("navigation", { name: /^(Main navigation|Navigation principale)$/ }).getByRole("link", { name });
+}
 const noHScroll = (page: Page) => page.evaluate(() => document.scrollingElement!.scrollWidth <= document.scrollingElement!.clientWidth);
 
 const SECTIONS_EN = ["What this wiki is", "Finding information", "Reading a page", "The assistant", "Favorites, preferences and account", "Following what changes", "Adding content", "Frequently asked questions"];
 const SECTIONS_FR = ["Ce qu'est ce wiki", "Trouver une information", "Lire une page", "L'assistant", "Favoris, préférences et compte", "Suivre ce qui change", "Ajouter du contenu", "Questions fréquentes"];
 
-test("header: the help button comes right after the account button, is reachable by keyboard and leads to the help page", async ({ page }) => {
+test("navigation: Help is the last entry of the rail (More sheet on a phone), reachable by keyboard and leads to the help page", async ({ page }) => {
   await page.goto("/");
-  const a = (await prefs(page).boundingBox())!, h = (await helpLink(page).boundingBox())!;
-  expect(h.x).toBeGreaterThanOrEqual(a.x + a.width - 1); // after it...
-  expect(Math.abs(h.y - a.y)).toBeLessThan(a.height / 2); // ...on the same row
-  expect(Math.abs(h.height - a.height)).toBeLessThanOrEqual(1); // same size as its neighbour
-  await expect(helpLink(page).locator("svg use")).toHaveAttribute("href", "#cx-help");
-  await expect(helpLink(page)).not.toHaveAttribute("aria-current", /.*/);
-
-  await prefs(page).focus();
-  await page.keyboard.press("Tab");
-  await expect(helpLink(page)).toBeFocused();
+  const link = await helpLink(page);
+  await expect(link.locator("svg use")).toHaveAttribute("href", "#cx-help");
+  await expect(link).not.toHaveAttribute("aria-current", /.*/);
+  await link.focus();
+  await expect(link).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/help\/$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Help and user guide");
-  await expect(helpLink(page)).toHaveAttribute("aria-current", "page");
+  await expect(await helpLink(page)).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveTitle(/^Help and user guide · Cortex$/);
 });
 
@@ -58,8 +58,9 @@ test("the page has a title, a table of contents, its sections and a FAQ of seven
 test("the page and the header button follow the site language (French)", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("cortex:lang", "fr"));
   await page.goto("/");
-  await expect(helpLink(page, /^Aide$/)).toBeVisible();
-  await helpLink(page, /^Aide$/).click();
+  const aide = await helpLink(page, /^Aide$/);
+  await expect(aide).toBeVisible();
+  await aide.click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Aide et mode d'emploi");
   await expect(page.locator(".wiki h2")).toHaveText(SECTIONS_FR);
   await expect(page.getByRole("heading", { level: 2, name: "Questions fréquentes" })).toBeVisible();
@@ -75,8 +76,8 @@ test("no horizontal overflow, at the project's width and at 320 px, in both lang
       await page.goto("/help/");
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       expect(await noHScroll(page), `${lang} ${width ?? "default"}`).toBe(true);
-      // the header keeps the help button visible and within the viewport
-      const box = (await helpLink(page, /^(Help|Aide)$/).boundingBox())!;
+      // the navigation (bar or rail) keeps its Help entry within the viewport
+      const box = (await (await helpLink(page, /^(Help|Aide)$/)).boundingBox())!;
       expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
     }
   }

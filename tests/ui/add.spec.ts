@@ -36,7 +36,7 @@ test("Add > Note: toolbar, preview, import and draft; the share request carries 
   const title = note.getByLabel(/^(Title|Titre)$/), body = note.getByLabel(/^(Text|Texte)$/), why = note.getByLabel(/^(Why I keep it|Pourquoi je la garde)/);
   const button = (name: RegExp) => page.getByRole("button", { name });
   await expect(title).toBeVisible();
-  await expect(page.locator('header nav a[href$="/add/"]')).toHaveCount(1); // the navigation offers it to a signed-in visitor (in the "Menu" panel on a narrow screen)
+  await expect(page.locator('nav a[href$="/add/"]:visible')).toHaveCount(1); // the navigation offers it to a signed-in visitor (in the rail, or the bottom bar of a phone)
 
   // the toolbar wraps the selection
   await body.fill("un mot");
@@ -120,7 +120,7 @@ test("Add: a space that holds resources only offers the Resource tab alone", asy
   await expect(page.getByRole("tab")).toHaveCount(1);
   await expect(page.getByRole("tab", { name: /^(Resource|Ressource)$/ })).toBeVisible();
   await expect(page.getByLabel(/^(Link|Lien)$/)).toBeVisible();
-  await expect(page.locator('header nav a[href$="/add/"]')).toHaveCount(1);
+  await expect(page.locator('nav a[href$="/add/"]:visible')).toHaveCount(1);
 });
 
 test("Add > Note: attached files go with the note in one multipart request (text, as=note and the file parts)", async ({ page }) => {

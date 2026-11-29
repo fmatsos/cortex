@@ -281,20 +281,20 @@ test("a build that succeeded and a queued one that failed: the site was swapped,
   await expect(updated(page)).toBeVisible();
 });
 
-test("the notice is under the whole header (never over its second row) and the dot never covers the navigation", async ({ page }) => {
+test("the notice is under the whole header (never over its second row) and the dot never covers the space switcher or the mark", async ({ page }) => {
   await page.clock.install();
   const s = await mockStatus(page, { building: true });
   await page.goto("/wiki/concepts/beta/"); // a page without a large search field: the header carries its own
   const dot = building(page).getByRole("button");
   await expect(dot).toBeVisible();
-  // the first control of the navigation (a link, or the Menu button on a narrow header) is what is at its left edge, not the dot
+  // the control that follows the mark in the header (the search field, as no space is switched here) is what is at its left edge, not the dot
   const hit = await page.evaluate(() => {
-    const first = [...document.querySelectorAll("header nav a, header nav button")].find((n) => n.getBoundingClientRect().width > 0)!;
+    const first = [...document.querySelectorAll("header input")].find((n) => n.getBoundingClientRect().width > 0)!;
     const box = first.getBoundingClientRect();
     const el = document.elementFromPoint(box.left + 2, box.top + box.height / 2);
-    return el?.closest("a, button")?.getAttribute("href") ?? el?.closest("button")?.textContent?.trim() ?? el?.tagName;
+    return first.contains(el) || first === el;
   });
-  expect(hit).toMatch(/search|Menu/);
+  expect(hit).toBe(true);
   // the tooltip is above the header's second row (the field of a phone), not under it
   await dot.focus();
   await expect(building(page).locator("[role=tooltip]")).toBeVisible();

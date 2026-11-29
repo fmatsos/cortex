@@ -4,6 +4,7 @@
 	import SpaceBadges from "#lib/components/space-badges.svelte";
 	import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
 	import { toRoute } from "#lib/links.js";
+	import { search } from "#lib/search-state.svelte.js";
 	import { labelOf, spaces } from "#lib/spaces.svelte.js";
 	import { t } from "#lib/i18n/index.js";
 
@@ -14,21 +15,42 @@
 	const here = $derived(spaces.info);
 	// the visibility and the members are read from each space when the menu opens (a member only: the others are open to this visitor)
 	const detailOf = (name: string) => spaces.details[name] ?? undefined;
+	// from 6 spaces up, a field filters the list (title or name); with a search in hand, each space also offers to run it there
+	const FILTER_FROM = 6;
+	let filter = $state("");
+	let filterEl = $state<HTMLInputElement | null>(null);
+	const filtered = $derived(filter.trim() ? spaces.list.filter((s) => `${labelOf(s)} ${s.name}`.toLowerCase().includes(filter.trim().toLowerCase())) : spaces.list);
+	const query = $derived(search.q.trim());
 	const people = (name: string) => { const d = detailOf(name); return !d ? "" : d.visibility === "open" ? t("spaces.people.open") : t("spaces.people.members", { count: d.members.length }); };
 </script>
 
 {#if shown && here}
-	<DropdownMenu.Root onOpenChange={(open) => { if (open) void spaces.ensure(spaces.names); }}>
+	<DropdownMenu.Root onOpenChange={(open) => {
+		if (!open) { filter = ""; return; }
+		void spaces.ensure(spaces.names);
+		// with a filter field the focus starts there (after the menu's own move to the first item)
+		if (spaces.list.length >= FILTER_FROM) setTimeout(() => filterEl?.focus());
+	}}>
 		<DropdownMenu.Trigger variant="outline" class="max-w-[11rem] gap-2 pl-3 px-2 shadow-[inset_3px_0_var(--primary)] [&_svg:not([class*='size-'])]:size-5" title="{labelOf(here)} · {here.name}" aria-label={t("spaces.switch.current", { title: labelOf(here), name: here.name })}>
 			<Icon name="space" size={20} /><span class="min-w-0 truncate font-semibold">{labelOf(here)}</span><Icon name="chevron-down" size={16} />
 		</DropdownMenu.Trigger>
 		<DropdownMenu.Content align="start" class="w-80 max-w-[calc(100vw-2rem)]">
 			<DropdownMenu.Label class="border-border border-b pb-2">{t("spaces.label")}<span class="text-muted-foreground block text-xs font-normal">{t("spaces.menu.hint")}</span></DropdownMenu.Label>
-			{#each spaces.list as space (space.name)}
+			{#if spaces.list.length >= FILTER_FROM}
+				<div class="p-1">
+					<label for="space-filter" class="sr-only">{t("spaces.filter")}</label>
+					<input id="space-filter" bind:this={filterEl} bind:value={filter} type="text" autocomplete="off" placeholder={t("spaces.filter.placeholder")}
+						class="border-input bg-card focus-visible:outline-ring h-9 w-full border px-2.5 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 pointer-coarse:h-11"
+						onkeydown={(e) => { if (e.key === "Home" || e.key === "End") e.stopPropagation(); }} />
+				</div>
+				{#if !filtered.length}<p class="text-muted-foreground px-2 py-2 text-sm" role="status">{t("spaces.filter.none")}</p>{/if}
+			{/if}
+			{#each filtered as space (space.name)}
 				{@const d = detailOf(space.name)}
+				<div role="none" class="flex items-stretch">
 				<!-- another space is another static site (its own base path): a full page load, never client-side routing -->
 				<DropdownMenu.Item href="/s/{space.name}/" data-sveltekit-reload aria-current={space.name === here.name ? "true" : undefined} title={labelOf(space)}
-					class="h-auto items-start gap-3 border-l-[3px] py-2.5 {space.name === here.name ? 'border-l-primary bg-accent text-accent-foreground' : 'border-l-transparent'}">
+					class="h-auto w-auto min-w-0 flex-1 items-start gap-3 border-l-[3px] py-2.5 {space.name === here.name ? 'border-l-primary bg-accent text-accent-foreground' : 'border-l-transparent'}">
 					<Icon name={(space.content.length ? space.content : (d?.content ?? [])).includes("notes") ? "journal" : "space"} size={20} class="mt-0.5 shrink-0" />
 					<span class="flex min-w-0 flex-1 flex-col gap-0.5">
 						<span class="truncate font-semibold">{labelOf(space)}</span>
@@ -40,6 +62,12 @@
 						{#if space.name === here.name}<Icon name="success" size={16} /><span class="sr-only">{t("spaces.current")}</span>{/if}
 					</span>
 				</DropdownMenu.Item>
+				{#if query}
+					<!-- the same search, run in that space: a full load of its own search page (another space is another site) -->
+					<DropdownMenu.Item href="/s/{space.name}/search/?q={encodeURIComponent(query)}" data-sveltekit-reload aria-label={t("spaces.searchHere.label", { q: query, title: labelOf(space) })} title={t("spaces.searchHere.label", { q: query, title: labelOf(space) })}
+						class="h-auto w-auto shrink-0 flex-col justify-center gap-1 px-2.5 text-xs"><Icon name="search" size={16} />{t("spaces.searchHere")}</DropdownMenu.Item>
+				{/if}
+				</div>
 			{/each}
 			<DropdownMenu.Separator />
 			{#if spaces.canCreate}

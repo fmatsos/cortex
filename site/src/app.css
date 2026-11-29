@@ -644,4 +644,33 @@ body {
 	flex-direction: column;
 	min-height: 100dvh;
 }
+/* the navigation: a rail beside the page from 56rem, a bar fixed at the bottom of a phone (bottom-nav.svelte), whose height the page
+   keeps free (padding of the shell) and the floating "Contents" button of an article rides above (toc-sheet.svelte) */
+:root {
+	--bottom-nav-h: 0px;
+}
+@media (max-width: 55.999rem) {
+	:root {
+		--bottom-nav-h: 3.5rem;
+	}
+	.shell {
+		padding-bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom));
+	}
+}
+.shell {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+}
+.shell-body {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	flex-direction: column;
+}
+@media print {
+	.shell {
+		padding-bottom: 0;
+	}
+}
 

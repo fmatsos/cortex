@@ -34,6 +34,7 @@
 	import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
 	import * as Tabs from "#lib/components/ui/tabs/index.js";
 	import * as Dialog from "#lib/components/ui/dialog/index.js";
+	import * as Sheet from "#lib/components/ui/sheet/index.js";
 	import { StatusMessage } from "#lib/components/ui/status-message/index.js";
 	import { StatePanel } from "#lib/components/ui/state-panel/index.js";
 	import CaptureReceipt from "#lib/components/add/capture-receipt.svelte";
@@ -157,6 +158,7 @@
 
 	let theme = $state("system");
 	let dialogOpen = $state(false);
+	let sheetOpen = $state(false);
 	let chip = $state([true, false]);
 	let tab = $state("lire"); // internal ids, never shown
 	let tabLine = $state("resume");
@@ -459,6 +461,17 @@
 					<Button onclick={() => (dialogOpen = false)}>{t("ds.dialog.confirm")}</Button>
 				{/snippet}
 			</Dialog.Root>
+		</div>
+
+		<h3 id="c-sheet" class={h3}>Sheet</h3>
+		<div class="{box} flex flex-wrap items-center gap-4">
+			<Button variant="outline" id="sheet-demo" onclick={() => (sheetOpen = true)}>{t("ds.sheet.open")}</Button>
+			<span class={cap}>{t("ds.sheet.hint")}</span>
+			<Sheet.Root bind:open={sheetOpen} title={t("ds.sheet.title")} description={t("ds.sheet.text")}>
+				{#snippet actions()}
+					<Button variant="outline" onclick={() => (sheetOpen = false)}>{t("common.close")}</Button>
+				{/snippet}
+			</Sheet.Root>
 		</div>
 
 		<h3 id="c-tabs" class={h3}>Tabs</h3>

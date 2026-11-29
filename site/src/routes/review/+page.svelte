@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ActivityTabs from "#lib/components/activity-tabs.svelte";
 	import { onMount } from "svelte";
 	import Icon from "#lib/components/icon.svelte";
 	import TypeBadge from "#lib/components/type-badge.svelte";
@@ -33,6 +34,7 @@
 	{#if !data.enabled}<meta name="robots" content="noindex" />{/if}
 </svelte:head>
 
+<ActivityTabs current="review" />
 <h1 class="text-3xl font-semibold tracking-tight">{t("review.title")}</h1>
 
 {#if !data.enabled}

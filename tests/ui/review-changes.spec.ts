@@ -56,23 +56,19 @@ const shot = async (page: Page, info: import("@playwright/test").TestInfo, name:
 };
 const titles = (page: Page) => page.locator("main ol li > div > a").allInnerTexts();
 
-test.describe("header of a wiki with review and a reading path: the longest row (8 entries)", () => {
-  test("Review and What's new are in the header, with Paths; the row stays on one line at the widths where it is laid out", async ({ page }, info) => {
+test.describe("navigation of a wiki with review and a reading path: the longest set of entries", () => {
+  test("the four views of Activity are tabs, Review among them, and Paths is in the navigation; nothing overflows at the widths where the rail is laid out", async ({ page }, info) => {
     const widths = info.project.name === "mobile" ? [] : [1440, 1280, 1100, 900];
-    await page.goto(`${base}/`);
-    const nav = page.getByRole("banner").getByRole("navigation");
-    if (await nav.getByRole("button", { name: "Menu" }).isVisible()) await nav.getByRole("button", { name: "Menu" }).click();
-    await expect(nav.getByRole("link", { name: "Review", exact: true })).toHaveAttribute("href", /\/review\/$/);
-    await expect(nav.getByRole("link", { name: "What's new" })).toHaveAttribute("href", /\/changes\/$/);
-    await expect(nav.getByRole("link", { name: "Paths" })).toHaveAttribute("href", /\/paths\/$/);
-    expect(await nav.getByRole("link").count()).toBe(8);
+    await page.goto(`${base}/changes/`);
+    const tabs = page.getByRole("navigation", { name: "Activity views" });
+    await expect(tabs.getByRole("link")).toHaveText(["What's new", "Log", "Topics", "To review"]);
+    await expect(tabs.getByRole("link", { name: "To review" })).toHaveAttribute("href", /\/review\/$/);
+    await expect(tabs.getByRole("link", { name: "What's new" })).toHaveAttribute("aria-current", "page");
     for (const width of widths) {
       await page.setViewportSize({ width, height: 800 });
       await page.goto(`${base}/graph/`);
-      await expect(nav.getByRole("link", { name: "Paths" })).toBeVisible();
-      await expect(nav.getByRole("button")).toBeHidden();
-      const tops = await Promise.all((await nav.getByRole("link").all()).map(async (l) => Math.round((await l.boundingBox())!.y)));
-      expect(new Set(tops).size, `${width} px: link tops ${tops}`).toBe(1);
+      const rail = page.getByRole("navigation", { name: "Main navigation", exact: true });
+      await expect(rail.getByRole("link", { name: "Paths" })).toHaveAttribute("href", /\/paths\/$/);
       expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= document.scrollingElement!.clientWidth), `${width} px: no horizontal scroll`).toBe(true);
       const field = (await page.getByRole("banner").locator("input[role=combobox]").boundingBox())!;
       expect(field.width, `${width} px: the search field keeps its room`).toBeGreaterThanOrEqual(240);
@@ -203,7 +199,7 @@ test.describe("changes since the last visit", () => {
         const backdrop = (el: Element) => { let base = [0, 0, 0]; for (const e of [...(function* () { for (let n: Element | null = el; n; n = n.parentElement) yield n; })()].reverse()) { const c = rgb(getComputedStyle(e).backgroundColor); base = base.map((b, i) => Math.round(c[i]! * c[3]! + b * (1 - c[3]!))); } return base; };
         const ratio = (el: Element) => { const bg = backdrop(el), f = rgb(getComputedStyle(el).color), fg = [0, 1, 2].map((i) => Math.round(f[i]! * f[3]! + bg[i]! * (1 - f[3]!))); const a = lum(fg) + 0.05, b = lum(bg) + 0.05; return Math.max(a, b) / Math.min(a, b); };
         const pick = (sel: string) => ratio(document.querySelector(sel)!);
-        return { badge: pick("main [data-slot=badge]"), button: pick("main button"), menu: pick("header .site-nav-toggle"), link: pick("main ol ul li a") };
+        return { badge: pick("main [data-slot=badge]"), button: pick("main button"), menu: pick("nav[aria-label=\"Activity views\"] a"), link: pick("main ol ul li a") };
       });
       for (const [what, r] of Object.entries(ratios)) expect(r, `${what} (${colorScheme})`).toBeGreaterThanOrEqual(4.5);
     }

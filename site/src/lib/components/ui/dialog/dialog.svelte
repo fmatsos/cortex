@@ -15,7 +15,8 @@
 		actions,
 		class: className,
 		onclose,
-	}: { open?: boolean; title: string; description?: string; children?: Snippet; actions?: Snippet; class?: string; onclose?: () => void } = $props();
+		...rest
+	}: { open?: boolean; title: string; description?: string; children?: Snippet; actions?: Snippet; class?: string; onclose?: () => void; [key: `data-${string}`]: string | boolean | undefined } = $props();
 	const uid = $props.id();
 	let el = $state<HTMLDialogElement | null>(null);
 
@@ -30,6 +31,7 @@
 <dialog
 	bind:this={el}
 	data-slot="dialog"
+	{...rest}
 	aria-labelledby="{uid}-title"
 	aria-describedby={description ? `${uid}-description` : undefined}
 	class={cn("bg-popover text-popover-foreground border-input shadow-overlay m-auto max-h-[calc(100dvh-2rem)] w-[min(30rem,calc(100vw-2rem))] max-w-none overflow-y-auto rounded-none border p-0 backdrop:bg-foreground/40", className)}

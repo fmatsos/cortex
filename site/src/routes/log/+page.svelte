@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ActivityTabs from "#lib/components/activity-tabs.svelte";
 	import { onMount, tick } from "svelte";
 	import { afterNavigate, goto } from "$app/navigation";
 	import ChipButton from "#lib/components/chip-button.svelte";
@@ -97,6 +98,7 @@
 
 <svelte:head><title>{t("nav.log")} · Cortex</title></svelte:head>
 
+<ActivityTabs current="log" />
 <h1 class="text-3xl font-semibold tracking-tight">{t("nav.log")}</h1>
 <p class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm"><a href={toRoute("/changes")} class="text-link link-content inline-flex min-h-6 items-center gap-1.5 underline underline-offset-4"><Icon name="recent" size={16} />{t("home.news.changes")}</a><a href={toMaintenance()} class="text-link link-content inline-flex min-h-6 items-center gap-1.5 underline underline-offset-4"><Icon name="stale" size={16} />{t("maint.title")}</a></p>
 

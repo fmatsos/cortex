@@ -15,7 +15,10 @@
 	import Icon from "#lib/components/icon.svelte";
 	import CortexWordmark from "#lib/components/cortex-wordmark.svelte";
 	import SearchBox from "#lib/components/search-box.svelte";
-	import SiteNav, { type NavItem } from "#lib/components/site-nav.svelte";
+	import RailNav from "#lib/components/rail-nav.svelte";
+	import BottomNav from "#lib/components/bottom-nav.svelte";
+	import type { NavItem } from "#lib/nav-items.js";
+	import { compile } from "#lib/compile.svelte.js";
 	import PreferencesMenu from "#lib/components/preferences-menu.svelte";
 	import { toRoute } from "#lib/links.js";
 	import { toPaths, toMaintenance } from "#lib/path-links.js";
@@ -94,20 +97,35 @@
 	const onFavs = $derived(page.route.id === "/search" && wantsFav(parseQuery(search.q)));
 	// the home page and /search/ carry their own large field: no second field in the header
 	const pageSearch = $derived(page.route.id === "/" || page.route.id === "/search");
-	// Main navigation: to add a destination, add one entry here (site-nav.svelte lays it out wide and in the narrow "Menu")
-	const nav = $derived<NavItem[]>([
-		{ href: toRoute("/search"), icon: "search", label: "nav.search", here: current("/search") && !onFavs },
-		{ href: toRoute("/graph"), icon: "graph", label: "nav.graph", here: current("/graph") },
-		{ href: toRoute("/tags"), icon: "tags", label: "nav.tags", here: current("/tags") },
-		{ href: toRoute("/log"), icon: "journal", label: "nav.log", here: current("/log") },
-		// optional destinations: review only when it is turned on, paths only when the wiki has some (footer.json, once loaded)
-		...(features.review ? [{ href: toRoute("/review"), icon: "needs-review", label: "nav.review", here: current("/review") } satisfies NavItem] : []),
-		{ href: toRoute("/changes"), icon: "recent", label: "nav.changes", here: current("/changes") },
-		// adding needs a signed-in visitor, and a space that takes notes or resources and is not read-only (the server refuses the rest anyway)
-		...(account.me && spaces.loaded && (spaces.accepts("notes") || spaces.accepts("resources")) ? [{ href: toRoute("/add"), icon: "kind-add", label: "nav.add", here: current("/add") } satisfies NavItem] : []),
+	// Main navigation. Three destinations of the first level (search, activity, add), then the ones that explore (links, paths,
+	// favorites), then the ones that serve the space (queue, spaces, help). A phone shows the first level in a bottom bar and the
+	// rest in its "More" sheet; a wide screen shows everything in the left rail. To add a destination, add one entry here.
+	const activity = $derived(["/changes", "/log", "/tags", "/activity", ...(features.review ? ["/review"] : [])].some(current));
+	// adding needs a signed-in visitor, and a space that takes notes or resources and is not read-only (the server refuses the rest anyway)
+	const canAdd = $derived(!!account.me && spaces.loaded && (spaces.accepts("notes") || spaces.accepts("resources")));
+	const primary = $derived<NavItem[]>([
+		{ href: toRoute("/search"), icon: "search", label: "nav.search", here: (current("/search") && !onFavs) || page.route.id === "/", search: true },
+		{ href: toRoute("/changes"), icon: "activity", label: "nav.activity", here: activity },
+		...(canAdd ? [{ href: toRoute("/add"), icon: "kind-add", label: "nav.add", here: current("/add") } satisfies NavItem] : []),
+	]);
+	// paths only when the wiki has some (footer.json, once loaded)
+	const explore = $derived<NavItem[]>([
+		{ href: toRoute("/graph"), icon: "graph", label: "nav.graph", rail: "nav.explore", here: current("/graph") },
 		...(f?.paths ? [{ href: toPaths(), icon: "journey", label: "nav.paths", here: current("/paths") } satisfies NavItem] : []),
 		{ href: `${toRoute("/search")}?q=${encodeURIComponent(token("is", "fav"))}`, icon: "favorites", label: "favs.title", here: onFavs },
 	]);
+	const tools = $derived<NavItem[]>([
+		...(compile.available ? [{ href: toRoute("/queue"), icon: "generated", label: "nav.queue", here: current("/queue") } satisfies NavItem] : []),
+		...(account.me && spaces.available ? [{ href: toRoute("/account"), icon: "space", label: "nav.spaces", here: current("/account") } satisfies NavItem] : []),
+		{ href: toRoute("/help"), icon: "help", label: "help.label", here: current("/help") },
+	]);
+	// on a page that has its own large search field, "Search" focuses that field instead of loading the same page again (favorites
+	// is a search view too, but its destination is the plain search: it navigates)
+	function pick(e: MouseEvent, item: NavItem) {
+		if (!item.search || !pageSearch || onFavs || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+		e.preventDefault();
+		search.focus();
+	}
 </script>
 
 <svelte:window onkeydown={globalKeys} />
@@ -115,11 +133,12 @@
 {#key lang.current}
 <a href="#main-content" class="bg-background focus:border-ring sr-only z-50 rounded-md border px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">{t("layout.skip")}</a>
 
-<!-- DOM order = visual order (mark, navigation, search, assistant, preferences) at all widths: tabbing follows the eye -->
+<!-- DOM order = visual order (mark, space, search, assistant, preferences) at all widths: tabbing follows the eye. The navigation is not
+     in the header: a rail on the left from 56rem, a bar at the bottom of a phone (BottomNav, after the page) -->
 <header bind:this={header} class="bg-header text-header-foreground border-header-border @container sticky top-0 z-40 border-b">
 	<!-- breakpoints on the header's own width (@container): beside the docked assistant it is narrower than the viewport -->
 	<!-- relative: anchor of the header search panel, which spans the whole header width -->
-	<div class="relative mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 @5xl:px-8 @7xl:flex-nowrap @7xl:gap-x-6">
+	<div class="relative mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 @3xl:flex-nowrap @5xl:px-8 @7xl:gap-x-6">
 		<!-- a rebuild of the site (cortex serve only): a dot hung beside the mark while it runs (out of the flow: the row never wraps
 		     differently), a reload offer under it when it ends -->
 		<div class="relative inline-flex">
@@ -127,10 +146,9 @@
 			<BuildStatus />
 		</div>
 		<SpaceSwitcher />
-		<SiteNav items={nav} />
-		<!-- search | assistant | preferences. Narrow: a row of its own below the mark and the navigation; wide: the search takes the room left -->
-		<div class="flex items-center gap-2 {pageSearch ? 'ml-auto' : 'basis-full @7xl:ml-auto @7xl:basis-auto @7xl:flex-1'}">
-			{#if !pageSearch}<SearchBox wide class="min-w-0 flex-1 @7xl:ml-auto @7xl:max-w-xl" />{/if}
+		<!-- search | assistant | preferences. Narrow: a row of its own below the mark; wide: the search takes the room left -->
+		<div class="flex items-center gap-2 {pageSearch ? 'ml-auto' : 'basis-full @3xl:ml-auto @3xl:basis-auto @3xl:flex-1'}">
+			{#if !pageSearch}<SearchBox wide class="min-w-0 flex-1 @3xl:ml-auto @3xl:max-w-xl" />{/if}
 			{#if assistant.api}
 				<!-- label from the header's own width (@container): beside the docked panel the header has less room than the viewport
 				     says; narrow, only the icon stays and the label stays as the accessible name -->
@@ -140,42 +158,45 @@
 				</Button>
 			{/if}
 			<PreferencesMenu />
-			<!-- help: right after the account / preferences button, same size and label rule; a link (the help page), so it is marked as the current page there -->
-			<Button href={toRoute("/help")} variant="outline" class="aria-[current=page]:bg-muted gap-2 px-2 @6xl:px-3 [&_svg:not([class*='size-'])]:size-5" aria-current={current("/help") ? "page" : undefined} title={t("help.label")}>
-				<Icon name="help" size={20} /><span class="sr-only @6xl:not-sr-only">{t("help.label")}</span>
-			</Button>
 		</div>
 	</div>
 </header>
 
-<SpaceContext />
-<AuthNotice />
-<CompileNotice />
+<div class="shell">
+	<RailNav main={[...primary, ...explore]} {tools} onpick={pick} />
+	<div class="shell-body">
+		<SpaceContext />
+		<AuthNotice />
+		<CompileNotice />
 
-<main id="main-content" tabindex="-1" class="anchor-target mx-auto w-full max-w-7xl flex-1 px-4 py-8 lg:px-8 outline-none">
-	{@render children()}
-</main>
+		<main id="main-content" tabindex="-1" class="anchor-target mx-auto w-full max-w-7xl flex-1 px-4 py-8 lg:px-8 outline-none">
+			{@render children()}
+		</main>
 
-<footer class="text-muted-foreground border-t text-sm print:hidden">
-	<div class="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
-		<p>
-			<a href={toRoute("/")} class="text-foreground font-semibold tracking-tight">Cortex</a>
-			{#if f}<span aria-hidden="true">&nbsp;·&nbsp;</span>{t("footer.generated")} <time datetime={f.generatedAt}>{fmtDate(f.generatedAt)}</time>{/if}
-			<span aria-hidden="true">&nbsp;·&nbsp;</span><a href={toRoute("/design-system")} class="hover:text-foreground">{t("footer.designSystem")}</a>
-		</p>
-		<!-- the layout data is absent on the static 404 fallback (no __data.json): the stats are skipped there -->
-		{#if f}<ul class="flex flex-wrap gap-x-4 gap-y-1" aria-label={t("footer.stats")}>
-			<li><a href="{toRoute('/search')}?q=" class="hover:text-foreground">{t("footer.pages", { count: f.pages })}</a>
-				<span class="text-xs">({t("footer.concepts", { count: f.concepts })}, {t("footer.entities", { count: f.entities })}, {t("footer.syntheses", { count: f.syntheses })}, {t("footer.sources", { count: f.sources })})</span></li>
-			<li><a href={toRoute("/graph")} class="hover:text-foreground">{t("footer.links", { count: f.links })}</a></li>
-			<li><a href={toRoute("/tags")} class="hover:text-foreground">{t("footer.tags", { count: f.tags })}</a></li>
-			{#if features.review}<li><a href="{toRoute('/search')}?q={encodeURIComponent(token('is', 'verified'))}" class="hover:text-foreground">{t("footer.reviewed", { verified: f.verified, pages: f.pages })}</a></li>{/if}
-			<li><a href={toRoute("/log")} class="hover:text-foreground">{t("footer.log", { count: f.log })}</a></li>
-			{#if f.paths}<li><a href={toPaths()} class="hover:text-foreground">{t("footer.paths")}</a></li>{/if}
-			<li><a href={toMaintenance()} class="hover:text-foreground">{t("footer.maintenance")}</a></li>
-		</ul>{/if}
+		<footer class="text-muted-foreground border-t text-sm print:hidden">
+			<div class="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+				<p>
+					<a href={toRoute("/")} class="text-foreground font-semibold tracking-tight">Cortex</a>
+					{#if f}<span aria-hidden="true">&nbsp;·&nbsp;</span>{t("footer.generated")} <time datetime={f.generatedAt}>{fmtDate(f.generatedAt)}</time>{/if}
+					<span aria-hidden="true">&nbsp;·&nbsp;</span><a href={toRoute("/design-system")} class="hover:text-foreground">{t("footer.designSystem")}</a>
+				</p>
+				<!-- the layout data is absent on the static 404 fallback (no __data.json): the stats are skipped there -->
+				{#if f}<ul class="flex flex-wrap gap-x-4 gap-y-1" aria-label={t("footer.stats")}>
+					<li><a href="{toRoute('/search')}?q=" class="hover:text-foreground">{t("footer.pages", { count: f.pages })}</a>
+						<span class="text-xs">({t("footer.concepts", { count: f.concepts })}, {t("footer.entities", { count: f.entities })}, {t("footer.syntheses", { count: f.syntheses })}, {t("footer.sources", { count: f.sources })})</span></li>
+					<li><a href={toRoute("/graph")} class="hover:text-foreground">{t("footer.links", { count: f.links })}</a></li>
+					<li><a href={toRoute("/tags")} class="hover:text-foreground">{t("footer.tags", { count: f.tags })}</a></li>
+					{#if features.review}<li><a href="{toRoute('/search')}?q={encodeURIComponent(token('is', 'verified'))}" class="hover:text-foreground">{t("footer.reviewed", { verified: f.verified, pages: f.pages })}</a></li>{/if}
+					<li><a href={toRoute("/log")} class="hover:text-foreground">{t("footer.log", { count: f.log })}</a></li>
+					{#if f.paths}<li><a href={toPaths()} class="hover:text-foreground">{t("footer.paths")}</a></li>{/if}
+					<li><a href={toMaintenance()} class="hover:text-foreground">{t("footer.maintenance")}</a></li>
+				</ul>{/if}
+			</div>
+		</footer>
 	</div>
-</footer>
+</div>
+
+<BottomNav main={primary} more={[...explore, ...tools]} onpick={pick} />
 
 {#if assistant.api}<AssistantPanel />{/if}
 {/key}

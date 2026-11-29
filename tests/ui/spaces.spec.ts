@@ -157,6 +157,47 @@ test.describe("space switcher", () => {
     await expect(menu.getByRole("menuitem", { name: /Manage my spaces|Gérer mes espaces/ })).toHaveAttribute("href", /account\/$/);
   });
 
+  test("with a search in hand, each space also offers to run it there (a full load of its search page); nothing of the kind without a query", async ({ page }) => {
+    await mount(page, newMock());
+    await page.goto("/s/demo/graph/");
+    await switcher(page).click();
+    await expect(page.getByRole("menuitem", { name: /^Search/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    // the header field holds the typed text (shared with the page)
+    await banner(page).locator("input[role=combobox]").fill("mémoire des agents");
+    await switcher(page).click();
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem", { name: /Search “mémoire des agents” in Carnet personnel/ })).toHaveAttribute("href", "/s/carnet/search/?q=m%C3%A9moire%20des%20agents");
+    await expect(menu.getByRole("menuitem", { name: /Search “mémoire des agents” in Famille/ })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: /^Demo space/ })).toHaveAttribute("href", "/s/demo/"); // opening a space is unchanged
+  });
+
+  test("from six spaces a field filters the list by title or slug; a long name is cut to the row and keeps its full name", async ({ page }) => {
+    const long = "Un espace dont le nom est vraiment beaucoup trop long pour tenir sur une seule ligne du menu";
+    const many = Array.from({ length: 8 }, (_, i): Row => ({ name: `s${i}`, title: i === 7 ? long : `Space number ${i}`, read_only: i === 3, content: ["resources"] }));
+    await mount(page, newMock({ spaces: [{ name: "demo", title: "Demo space", read_only: false, content: ["resources"] }, ...many] }));
+    await page.goto("/s/demo/");
+    await switcher(page).click();
+    const menu = page.getByRole("menu");
+    const filter = menu.getByRole("textbox", { name: /Filter spaces|Filtrer les espaces/ });
+    await expect(filter).toBeFocused();
+    await expect(menu.getByRole("menuitem")).toHaveCount(9 + 2); // nine spaces, create, manage
+    const item = menu.getByRole("menuitem", { name: new RegExp(long.slice(0, 20)) });
+    await expect(item).toHaveAttribute("title", long);
+    const box = (await item.boundingBox())!, m = (await menu.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(m.x + m.width + 1);
+    await filter.fill("number 3");
+    await expect(menu.getByRole("menuitem")).toHaveCount(1 + 2);
+    await expect(menu.getByRole("menuitem", { name: /Space number 3/ })).toContainText(/Read-only|Lecture seule/);
+    await filter.fill("s5"); // by slug
+    await expect(menu.getByRole("menuitem", { name: /Space number 5/ })).toBeVisible();
+    await filter.fill("zzzz");
+    await expect(menu.getByRole("menuitem")).toHaveCount(2);
+    await expect(menu.getByText(/No space matches|Aucun espace ne correspond/)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(switcher(page)).toBeFocused();
+  });
+
   test("keyboard: ArrowDown opens it on the first space, Escape closes it and gives the focus back", async ({ page }) => {
     await mount(page, newMock());
     await page.goto("/s/demo/");
@@ -172,7 +213,7 @@ test.describe("space switcher", () => {
   test("hidden when nobody is signed in, and when there is nothing to choose", async ({ page }) => {
     await mount(page, newMock({ signedIn: false }));
     await page.goto("/s/demo/");
-    await expect(banner(page).getByRole("link", { name: /Help|Aide/ })).toBeVisible();
+    await expect(banner(page).locator("[data-prefs-trigger]")).toBeVisible();
     await expect(switcher(page)).toHaveCount(0);
   });
 

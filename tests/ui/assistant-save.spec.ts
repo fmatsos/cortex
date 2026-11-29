@@ -291,10 +291,9 @@ test.describe("save", () => {
     await expect(state(page)).toHaveText("Saved");
     await button(page, CLOSE).click();
     await expect(panel(page)).toBeHidden();
-    // narrow header: the links are inside the "Menu" disclosure
-    const menu = page.locator("nav.site-nav").getByRole("button", { name: /Menu/ });
-    if (await menu.isVisible()) await menu.click();
-    await page.locator("nav.site-nav").getByRole("link", { name: /Tags|Étiquettes/ }).click();
+    // another page: Activity (the rail, or the bottom bar of a phone), then its Topics tab
+    await page.getByRole("navigation", { name: /^Main navigation/ }).getByRole("link", { name: /^Activity$/ }).click();
+    await page.getByRole("navigation", { name: "Activity views" }).getByRole("link", { name: "Topics" }).click();
     await page.waitForURL(/\/tags\//);
     await page.locator("#assistant-toggle").click();
     await expect(panel(page).getByRole("article", { name: "Keep me?" })).toBeVisible();

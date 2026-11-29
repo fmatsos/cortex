@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ActivityTabs from "#lib/components/activity-tabs.svelte";
 	import { onMount, tick } from "svelte";
 	import Icon from "#lib/components/icon.svelte";
 	import TypeBadge from "#lib/components/type-badge.svelte";
@@ -43,6 +44,7 @@
 
 <svelte:head><title>{t("changes.title")} · Cortex</title></svelte:head>
 
+<ActivityTabs current="changes" />
 <h1 class="text-3xl font-semibold tracking-tight">{t("changes.title")}</h1>
 
 {#if newest === undefined}

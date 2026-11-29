@@ -47,6 +47,8 @@
     "citation": "book-bookmark",
     "citation-return": "arrow-u-down-left",
     "kind-add": "plus-square",
+    "activity": "pulse",
+    "more": "dots-three",
     "kind-ingest": "tray-arrow-down",
     "generated": "magic-wand",
     "assistant": "sparkle",

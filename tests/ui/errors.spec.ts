@@ -35,7 +35,7 @@ test("client-side navigation to an unknown address shows the error page", async 
     a.href = "/no/such/page/";
     a.id = "unknown-link";
     a.textContent = "unknown";
-    document.body.append(a);
+    document.body.prepend(a); // at the top: the end of the body is under the phone's bottom bar
   });
   await page.locator("#unknown-link").click();
   await expect(page).toHaveURL(/\/no\/such\/page\/$/);
