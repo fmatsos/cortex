@@ -79,6 +79,13 @@ class Account {
 		if (this.started) return;
 		this.started = true;
 		if (isNativeApp()) listenForSignIn((r) => void this.signedInByApp(r));
+		await this.load();
+	}
+
+	/** Reads the sign-in methods and the session. Again in the app once the instance is chosen or changed (`methods` was read from nowhere before). */
+	async load() {
+		this.stopSync();
+		this.ready = false; this.methods = []; this.me = null;
 		try {
 			const r = await api<{ providers?: unknown }>("/api/auth/methods");
 			this.methods = Array.isArray(r.providers) ? r.providers.filter(isProvider) : [];

@@ -108,6 +108,10 @@
 	--scrollbar-assistant: color-mix(in oklab, var(--primary) 55%, transparent);
 	--scrollbar-assistant-hover: color-mix(in oklab, var(--primary) 85%, transparent);
 	--anchor-offset: 4rem; /* height of the sticky header (one row of 56 px) and a margin: anchors land below it (the layout measures the real one) */
+	/* the system bars the page is drawn under (edge-to-edge Android app): Capacitor's SystemBars plugin injects --safe-area-inset-* where the WebView's env() is not
+	   reliable (insetsHandling "css", see capacitor.config.json); everywhere else (the web) both are 0 and nothing changes */
+	--safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+	--safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
 }
 
 @theme inline {
@@ -648,7 +652,7 @@ body {
 		--bottom-nav-h: 3.5rem;
 	}
 	.shell {
-		padding-bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom));
+		padding-bottom: calc(var(--bottom-nav-h) + var(--safe-bottom));
 	}
 }
 .shell {

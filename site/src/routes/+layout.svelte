@@ -36,6 +36,7 @@
 	import SpaceSwitcher from "#lib/components/space-switcher.svelte";
 	import SpaceContext from "#lib/components/space-context.svelte";
 	import { spaces } from "#lib/spaces.svelte.js";
+	import { isNativeApp, takeFirstLaunch } from "#lib/server-url.js";
 
 	let { children } = $props();
 	// what the account page can do with a saved conversation (resume in the panel, export) and journey (export): before its first render
@@ -49,12 +50,16 @@
 		return t("footer.dateTime", { date: at.toLocaleDateString(intlLocale(), { day: "numeric", month: "long", year: "numeric" }), time: at.toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" }) });
 	};
 	let header = $state<HTMLElement | null>(null);
+	// the mobile app only: the instance entry of the navigation, and the first launch (no instance yet) opening the page that asks for it
+	let native = $state(false);
 
 	// favorites, search history, theme and language: specific to this browser (localStorage); an account, when the server has
 	// one, then keeps theme, language and favorites (account.init reads the stores, so it comes after them)
 	onMount(() => {
 		// The prerendered page differs from the hydrated one where the browser knows more (the picks of the day, what the space holds): this marks the moment it is settled
 		document.documentElement.dataset.hydrated = "";
+		native = isNativeApp();
+		if (takeFirstLaunch()) void goto(toRoute("/server"));
 		theme.init(); lang.init(); search.init(); assistant.probe(); const stop = favs.init(); void account.init().then(() => spaces.load());
 		fetch(resolve("/footer.json")).then((r) => (r.ok ? r.json() : undefined)).then((v: Footer | undefined) => { f = v; }, () => {});
 		return stop;
@@ -119,6 +124,7 @@
 	const tools = $derived<NavItem[]>([
 		...(compile.available ? [{ href: toRoute("/queue"), icon: "generated", label: "nav.queue", here: current("/queue") } satisfies NavItem] : []),
 		...(account.me && spaces.available ? [{ href: toRoute("/account"), icon: "space", label: "nav.spaces", here: current("/account") } satisfies NavItem] : []),
+		...(native ? [{ href: toRoute("/server"), icon: "server", label: "server.title", here: current("/server") } satisfies NavItem] : []),
 		{ href: toRoute("/help"), icon: "help", label: "help.label", here: current("/help") },
 	]);
 	// on a page that has its own large search field, "Search" focuses that field instead of loading the same page again (favorites
@@ -140,7 +146,7 @@
      the space (it takes the room left and cuts its label), the assistant and the preferences as 44 px buttons. The search field joins them
      from 56rem of the header's width (CSS only: it is in the first paint, never mounted later) and stays while it has the focus; narrower,
      it is hidden, and the bottom bar and the search page are the way in. -->
-<header bind:this={header} class="bg-header text-header-foreground border-header-border @container sticky top-0 z-40 border-b">
+<header bind:this={header} class="bg-header text-header-foreground border-header-border @container sticky top-0 z-40 border-b pt-(--safe-top)">
 	<!-- relative: anchor of the header search panel, which spans the whole header width -->
 	<div class="relative mx-auto flex min-h-[calc(3.5rem-1px)] max-w-7xl items-center px-3 @md:px-4 @5xl:px-8 gap-2 @4xl:gap-4 @7xl:gap-6">
 		<!-- a rebuild of the site (cortex serve only): a dot hung beside the mark while it runs (out of the flow: the row never wraps

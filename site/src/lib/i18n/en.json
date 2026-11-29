@@ -950,6 +950,7 @@
 	"account.signedOut.text": "Sign in to keep your preferences, favorites, assistant conversations and journeys across your devices.",
 	"account.unavailable.title": "Accounts are not available here",
 	"account.unavailable.text": "This site has no sign-in: it is a static copy, or the server cannot be reached. Preferences and favorites stay in this browser.",
+	"account.unavailable.setServer": "Choose the instance",
 	"account.delete": "Delete my account",
 	"account.delete.title": "Delete your account?",
 	"account.delete.text": "Your account, preferences, saved conversations and journeys are deleted for good. The pages of the wiki are not affected. This cannot be undone.",
@@ -1487,6 +1488,9 @@
 	"server.unreachable": "{url} does not answer as a Cortex instance. Check the address and the network.",
 	"server.instanceOld": "This instance is too old for the app (its API is {api}, the app needs {app}). Update the instance.",
 	"server.appOld": "This app is too old for the instance (its API is {api}, the app speaks {app}). Update the app.",
+	"server.signIn": "Continue to sign in",
+	"server.signedIn": "Signed in as {name}.",
+	"server.noSignIn": "This instance offers no sign-in: you can read what it shares, but not sign in.",
 	"ds.capability.signIn": "Sign in with GitHub",
 	"search.addIt": "Add it to the space"
 }
