@@ -9,7 +9,7 @@ let mode = $state<Mode>("system");
 
 /** In the Android app the status bar draws over the page: its icons follow the chosen theme (a forced one differs from the system's, which is what "DEFAULT" follows). A no-op on the web. */
 const bars = () => {
-	try { void (window as { Capacitor?: { Plugins?: { SystemBars?: { setStyle(o: { style: string }): Promise<void> } } } }).Capacitor?.Plugins?.SystemBars?.setStyle({ style: { system: "DEFAULT", dark: "DARK", light: "LIGHT" }[mode] })?.catch(() => {}); } catch { /* not the app */ }
+	try { void Promise.resolve((window as { Capacitor?: { Plugins?: { SystemBars?: { setStyle(o: { style: string }): unknown } } } }).Capacitor?.Plugins?.SystemBars?.setStyle({ style: { system: "DEFAULT", dark: "DARK", light: "LIGHT" }[mode] })).catch(() => {}); } catch { /* not the app */ }
 };
 
 const apply = () => {

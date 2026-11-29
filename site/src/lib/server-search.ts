@@ -41,7 +41,7 @@ export function probe(fetcher: typeof fetch = fetch): Promise<boolean> {
 	const p = fetcher(api(), { method: "HEAD", credentials: apiCredentials(), headers: apiHeaders() }).then((r) => r.status === 204, () => { failedAt = Date.now(); probing = undefined; return false; });
 	return (probing = p);
 }
-/** For tests. */
+/** For tests, and when the app changes its instance (the memoized probe and the cached answers were the previous one's). */
 export function resetServerSearch() { probing = undefined; failedAt = 0; hybridCache.clear(); judgedCache.clear(); }
 
 const hybridCache = new Map<string, Hybrid>();

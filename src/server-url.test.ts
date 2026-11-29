@@ -82,3 +82,16 @@ test("checkInstance: ok, instance too old, app too old, and unreachable for an e
   await checkInstance("https://w", (async (u: string) => { asked = u; return new Response("{}"); }) as unknown as typeof fetch);
   expect(asked).toBe("https://w/api/version");
 });
+
+test("setServerBase drops the session token when the instance changes and keeps it when the same one is saved again", () => {
+  const store = inApp("https://a.example.org");
+  store.set("cortex:token", "token-of-a");
+  setServerBase("https://a.example.org/"); // the same instance, differently written
+  expect(store.get("cortex:token")).toBe("token-of-a");
+  setServerBase("https://b.example.org");
+  expect(store.has("cortex:token")).toBe(false);
+  expect(store.get("cortex:server")).toBe("https://b.example.org");
+  store.set("cortex:token", "token-of-b");
+  setServerBase(""); // forgetting the instance forgets its session
+  expect(store.has("cortex:token")).toBe(false);
+});
