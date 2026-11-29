@@ -1,3 +1,5 @@
+import { apiCredentials, apiUrl } from "./server-url";
+
 /**
  * The API of `cortex serve`: the account and the spaces at the root of the server (`/api/me*`, `/api/spaces*`), and the data of the
  * space of the page under its prefix (`/s/<space>/api/conversations*`, `journeys*`, `me/state`, `space*`; see space.ts): JSON, cookie session, never cached.
@@ -11,9 +13,9 @@ export class ApiError extends Error {
 export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
 	let res: Response;
 	try {
-		res = await fetch(path, {
+		res = await fetch(apiUrl(path), {
 			method: init.method ?? "GET",
-			credentials: "same-origin",
+			credentials: apiCredentials(),
 			headers: init.body === undefined ? undefined : { "content-type": "application/json" },
 			body: init.body === undefined ? undefined : JSON.stringify(init.body),
 			signal: init.signal,

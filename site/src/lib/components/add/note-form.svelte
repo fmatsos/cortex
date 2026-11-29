@@ -15,6 +15,7 @@
 	import { startDestination } from "#lib/destination.js";
 	import { fromFile, insert, type Insert } from "#lib/markdown-edit.js";
 	import { refusal, sendShare } from "#lib/share.js";
+	import { apiCredentials } from "#lib/server-url.js";
 	import { spaceApi, spaceName } from "#lib/space.js";
 	import { labelOf, spaces } from "#lib/spaces.svelte.js";
 	import { contentLang, t } from "#lib/i18n/index.js";
@@ -74,7 +75,7 @@
 		drawing = true;
 		let out = `<p class="whitespace-pre-wrap">${escape(md)}</p>`;
 		try {
-			const r = await fetch(spaceApi("/api/markdown"), { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ md }) });
+			const r = await fetch(spaceApi("/api/markdown"), { method: "POST", credentials: apiCredentials(), headers: { "content-type": "application/json" }, body: JSON.stringify({ md }) });
 			const b = r.ok ? ((await r.json().catch(() => ({}))) as { html?: unknown }) : {};
 			if (typeof b.html === "string") out = b.html;
 		} catch { /* unreachable: the plain text stands */ }
