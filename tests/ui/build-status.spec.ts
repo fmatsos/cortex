@@ -281,21 +281,21 @@ test("a build that succeeded and a queued one that failed: the site was swapped,
   await expect(updated(page)).toBeVisible();
 });
 
-test("the notice is under the whole header (never over its second row) and the dot never covers the space switcher or the mark", async ({ page }) => {
+test("the notice is under the whole header and the dot never covers the space switcher or the mark", async ({ page }) => {
   await page.clock.install();
   const s = await mockStatus(page, { building: true });
-  await page.goto("/wiki/concepts/beta/"); // a page without a large search field: the header carries its own
+  await page.goto("/wiki/concepts/beta/"); // a page without a large search field: the header has its own from 896 px, else only its buttons
   const dot = building(page).getByRole("button");
   await expect(dot).toBeVisible();
-  // the control that follows the mark in the header (the search field, as no space is switched here) is what is at its left edge, not the dot
+  // the control that follows the mark in the header (the search field on a wide header, else the preferences button, as no space is switched here) is what is at its left edge, not the dot
   const hit = await page.evaluate(() => {
-    const first = [...document.querySelectorAll("header input")].find((n) => n.getBoundingClientRect().width > 0)!;
+    const first = [...document.querySelectorAll("header input, header [data-prefs-trigger]")].find((n) => n.getBoundingClientRect().width > 0)!;
     const box = first.getBoundingClientRect();
     const el = document.elementFromPoint(box.left + 2, box.top + box.height / 2);
     return first.contains(el) || first === el;
   });
   expect(hit).toBe(true);
-  // the tooltip is above the header's second row (the field of a phone), not under it
+  // the tooltip is above the page, not under the header
   await dot.focus();
   await expect(building(page).locator("[role=tooltip]")).toBeVisible();
   const top = await page.evaluate(() => {

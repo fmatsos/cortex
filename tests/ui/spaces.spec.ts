@@ -163,8 +163,9 @@ test.describe("space switcher", () => {
     await switcher(page).click();
     await expect(page.getByRole("menuitem", { name: /^Search/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    // the header field holds the typed text (shared with the page)
-    await banner(page).locator("input[role=combobox]").fill("mémoire des agents");
+    // the search page's field holds the typed text (shared with the page; a compact header has no field of its own)
+    await page.goto("/s/demo/search/");
+    await page.locator("main input[role=combobox]").fill("mémoire des agents");
     await switcher(page).click();
     const menu = page.getByRole("menu");
     await expect(menu.getByRole("menuitem", { name: /Search “mémoire des agents” in Carnet personnel/ })).toHaveAttribute("href", "/s/carnet/search/?q=m%C3%A9moire%20des%20agents");
@@ -215,12 +216,30 @@ test.describe("space switcher", () => {
     await page.goto("/s/demo/");
     await expect(banner(page).locator("[data-prefs-trigger]")).toBeVisible();
     await expect(switcher(page)).toHaveCount(0);
+    // nothing to choose: the space the visitor is in is named as plain text, not a control
+    await expect(banner(page).getByText("Demo space")).toBeVisible();
   });
+
+  for (const width of [320, 412]) {
+    test(`${width} px: a very long space name is cut inside a single header row, the full name stays in the control`, async ({ page }) => {
+      const long = "Un espace dont le nom est vraiment beaucoup trop long pour tenir dans l'en-tête d'un téléphone";
+      await page.setViewportSize({ width, height: 800 });
+      await mount(page, newMock({ spaces: [{ name: "demo", title: long, read_only: false, content: ["resources"] }, { name: "carnet", title: "Carnet", read_only: false, content: ["notes"] }] }));
+      await page.goto("/s/demo/wiki/concepts/alpha/");
+      await expect(switcher(page)).toBeVisible();
+      await expect(switcher(page)).toHaveAccessibleName(new RegExp(long.slice(0, 30)));
+      const [head, trigger, prefs] = await Promise.all([banner(page).boundingBox(), switcher(page).boundingBox(), banner(page).locator("[data-prefs-trigger]").boundingBox()]);
+      expect(head!.height, "header height").toBeLessThan(60);
+      expect(trigger!.x + trigger!.width, "the switcher ends before the preferences").toBeLessThanOrEqual(prefs!.x);
+      expect(prefs!.x + prefs!.width).toBeLessThanOrEqual(width);
+      expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= document.scrollingElement!.clientWidth)).toBe(true);
+    });
+  }
 
   test("a static site (no /s/<name>/ prefix, no /api/spaces) shows nothing about spaces", async ({ page }) => {
     await page.route("**/api/**", (r) => r.fulfill({ status: 404 }));
     await page.goto("/");
-    await expect(page.getByRole("navigation", { name: /^(Space|Espace)$/ })).toHaveCount(0);
+    await expect(banner(page).getByText("Demo space")).toHaveCount(0);
     await expect(switcher(page)).toHaveCount(0);
   });
 });
@@ -229,7 +248,11 @@ test.describe("home of a space", () => {
   test("a space of resources keeps the home as it was: no notes section", async ({ page }) => {
     await mount(page, newMock());
     await page.goto("/s/demo/");
-    await expect(page.getByRole("navigation", { name: /^(Space|Espace)$/ })).toContainText("Demo space");
+    // the space is named once, in the switcher; the home page carries one line of what it holds, not its name or its path
+    await expect(switcher(page)).toContainText("Demo space");
+    await expect(page.getByRole("main").getByText("/s/demo/")).toHaveCount(0);
+    await expect(page.getByRole("main").getByText(/^(Resources|Ressources)( · .*)?$/)).toBeVisible();
+    await expect(page.getByRole("navigation", { name: /^(Space|Espace)$/ })).toHaveCount(0);
     await expect(page.locator("#notes-follow-up")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: /Your working thread|Votre fil de travail/ })).toHaveCount(0);
   });

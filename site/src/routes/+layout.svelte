@@ -1,13 +1,14 @@
 <script lang="ts">
 	import { features } from "#lib/features.js";
 	import "../app.css";
-	import { onMount } from "svelte";
-	import { afterNavigate } from "$app/navigation";
+	import { onMount, tick } from "svelte";
+	import { afterNavigate, goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import type { Footer } from "#lib/types.js";
 	import { favs } from "#lib/favs.svelte.js";
 	import { search } from "#lib/search-state.svelte.js";
+	import { searchQuery } from "#lib/search-context.js";
 	import { parseQuery, token, wantsFav } from "#lib/query.js";
 	import { theme } from "#lib/theme.svelte.js";
 	import { lang } from "#lib/lang.svelte.js";
@@ -59,24 +60,30 @@
 		return stop;
 	});
 
-	// Real height of the sticky header → offset of anchors and of the skip link (never two assumed heights)
+	// Real height of the sticky header → offset of anchors and of the skip link (never two assumed heights). Its own width decides
+	// whether its search field fits (from 56rem, as the rail): beside the docked assistant the header is narrower than the viewport.
+	let wide = $state(false);
 	$effect(() => {
 		if (!header) return;
 		const el = header, root = document.documentElement;
-		const set = () => root.style.setProperty("--anchor-offset", `${Math.ceil(el.getBoundingClientRect().height) + 8}px`);
+		const set = () => {
+			root.style.setProperty("--anchor-offset", `${Math.ceil(el.getBoundingClientRect().height) + 8}px`);
+			wide = el.clientWidth >= 56 * (parseFloat(getComputedStyle(root).fontSize) || 16);
+		};
 		set();
 		const ro = new ResizeObserver(set);
 		ro.observe(el);
 		return () => { ro.disconnect(); root.style.removeProperty("--anchor-offset"); };
 	});
 
-	// Ctrl+K and "/": focus on the visible search field (the page's one when it has a large one, otherwise the header's)
+	// Ctrl+K and "/": focus on the visible search field (the page's one when it has a large one, otherwise the header's); where no field
+	// is on screen (a compact header has none), the search page opens with the query and scope in hand, and its field takes the focus
 	function globalKeys(e: KeyboardEvent) {
 		const target = e.target as HTMLElement | null;
 		const typing = /^(input|textarea|select)$/i.test(target?.tagName ?? "") || target?.isContentEditable;
 		if (((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") || (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey)) {
 			e.preventDefault();
-			search.focus();
+			if (!search.focus()) void goto(`${toRoute("/search")}${searchQuery(search.q.trim(), search.context)}`).then(() => tick()).then(() => search.focus());
 		}
 		// Ctrl+I (Cmd+I): the assistant, also from a text field
 		else if (assistant.api && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "i") {
@@ -97,6 +104,8 @@
 	const onFavs = $derived(page.route.id === "/search" && wantsFav(parseQuery(search.q)));
 	// the home page and /search/ carry their own large field: no second field in the header
 	const pageSearch = $derived(page.route.id === "/" || page.route.id === "/search");
+	// the header's own field only exists (is mounted, so is the one Ctrl+K reaches) where the header is wide enough and the page has none
+	const headerSearch = $derived(wide && !pageSearch);
 	// Main navigation. Three destinations of the first level (search, activity, add), then the ones that explore (links, paths,
 	// favorites), then the ones that serve the space (queue, spaces, help). A phone shows the first level in a bottom bar and the
 	// rest in its "More" sheet; a wide screen shows everything in the left rail. To add a destination, add one entry here.
@@ -134,30 +143,31 @@
 <a href="#main-content" class="bg-background focus:border-ring sr-only z-50 rounded-md border px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">{t("layout.skip")}</a>
 
 <!-- DOM order = visual order (mark, space, search, assistant, preferences) at all widths: tabbing follows the eye. The navigation is not
-     in the header: a rail on the left from 56rem, a bar at the bottom of a phone (BottomNav, after the page) -->
+     in the header: a rail on the left from 56rem, a bar at the bottom of a phone (BottomNav, after the page). One row of 56 px: the mark,
+     the space (it takes the room left and cuts its label), the assistant and the preferences as 44 px buttons. The search field joins them
+     when the header is wide (`wide`); narrower, the bottom bar and the search page are the way in. -->
 <header bind:this={header} class="bg-header text-header-foreground border-header-border @container sticky top-0 z-40 border-b">
-	<!-- breakpoints on the header's own width (@container): beside the docked assistant it is narrower than the viewport -->
 	<!-- relative: anchor of the header search panel, which spans the whole header width -->
-	<div class="relative mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 @3xl:flex-nowrap @5xl:px-8 @7xl:gap-x-6">
+	<div class="relative mx-auto flex min-h-[calc(3.5rem-1px)] max-w-7xl items-center px-3 @md:px-4 @5xl:px-8 {wide ? 'gap-4 @7xl:gap-6' : 'gap-2'}">
 		<!-- a rebuild of the site (cortex serve only): a dot hung beside the mark while it runs (out of the flow: the row never wraps
 		     differently), a reload offer under it when it ends -->
-		<div class="relative inline-flex">
-			<a href={toRoute("/")} class="inline-flex items-center gap-2 py-1 font-semibold tracking-tight" aria-current={page.route.id === "/" ? "page" : undefined}><CortexWordmark /></a>
+		<div class="relative inline-flex shrink-0">
+			<a href={toRoute("/")} class="inline-flex min-h-11 items-center gap-2 font-semibold tracking-tight" aria-current={page.route.id === "/" ? "page" : undefined}><CortexWordmark /></a>
 			<BuildStatus />
 		</div>
-		<SpaceSwitcher />
-		<!-- search | assistant | preferences. Narrow: a row of its own below the mark; wide: the search takes the room left -->
-		<div class="flex items-center gap-2 {pageSearch ? 'ml-auto' : 'basis-full @3xl:ml-auto @3xl:basis-auto @3xl:flex-1'}">
-			{#if !pageSearch}<SearchBox wide class="min-w-0 flex-1 @3xl:ml-auto @3xl:max-w-xl" />{/if}
+		<div class="flex min-w-0 items-center {wide ? 'max-w-[14rem]' : 'flex-1'}"><SpaceSwitcher /></div>
+		{#if headerSearch}<SearchBox wide class="min-w-0 flex-1 ml-auto max-w-xl" />{/if}
+		<!-- assistant | preferences -->
+		<div class="flex shrink-0 items-center gap-2 {headerSearch ? '' : 'ml-auto'}">
 			{#if assistant.api}
 				<!-- label from the header's own width (@container): beside the docked panel the header has less room than the viewport
 				     says; narrow, only the icon stays and the label stays as the accessible name -->
-				<Button id="assistant-toggle" variant="outline" class="gap-2 px-2 @6xl:px-3 [&_svg:not([class*='size-'])]:size-5" aria-expanded={assistant.open} aria-controls="assistant-panel" aria-keyshortcuts="Control+I Meta+I" aria-busy={assistant.pending || undefined} title="{t('assistant.title')} (Ctrl I)"
+				<Button id="assistant-toggle" variant="outline" class="size-11 gap-2 px-2 @6xl:h-9 @6xl:w-auto @6xl:px-3 [&_svg:not([class*='size-'])]:size-5" aria-expanded={assistant.open} aria-controls="assistant-panel" aria-keyshortcuts="Control+I Meta+I" aria-busy={assistant.pending || undefined} title="{t('assistant.title')} (Ctrl I)"
 					onclick={() => assistant.setOpen(!assistant.open)}>
 					<Icon name="assistant" size={20} class={assistant.pending ? "motion-safe:animate-pulse" : ""} /><span class="sr-only @6xl:not-sr-only">{t("assistant.title")}</span>
 				</Button>
 			{/if}
-			<PreferencesMenu />
+			<PreferencesMenu class="size-11 @6xl:h-9 @6xl:w-auto" />
 		</div>
 	</div>
 </header>

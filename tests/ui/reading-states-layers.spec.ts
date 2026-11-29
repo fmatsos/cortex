@@ -157,7 +157,7 @@ test.describe("floating layers", () => {
   });
 
   test("the search palette closes on Escape and the focus is back in the field", async ({ page }) => {
-    await page.goto("/tags/");
+    await page.goto("/"); // the large field of the home page: a phone header has none
     const field = page.getByRole("combobox").first();
     await field.click();
     await field.fill("alpha");

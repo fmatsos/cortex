@@ -107,13 +107,7 @@
 	/* the assistant's own bar: tinted with the accent, so that it is not mistaken for the page's (docked, the two sit side by side) */
 	--scrollbar-assistant: color-mix(in oklab, var(--primary) 55%, transparent);
 	--scrollbar-assistant-hover: color-mix(in oklab, var(--primary) 85%, transparent);
-	--anchor-offset: 5rem; /* height of the sticky header: anchors land below it (taller on mobile: search on a second line) */
-}
-
-@media (max-width: 639px) {
-	:root {
-		--anchor-offset: 8.5rem;
-	}
+	--anchor-offset: 4rem; /* height of the sticky header (one row of 56 px) and a margin: anchors land below it (the layout measures the real one) */
 }
 
 @theme inline {

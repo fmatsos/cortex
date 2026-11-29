@@ -6,8 +6,7 @@
 	import HomeNews from "#lib/components/home-news.svelte";
 	import HomeNotes from "#lib/components/home-notes.svelte";
 	import SearchScope from "#lib/components/search-scope.svelte";
-	import SpaceBadges from "#lib/components/space-badges.svelte";
-	import { labelOf, spaces } from "#lib/spaces.svelte.js";
+	import { spaces } from "#lib/spaces.svelte.js";
 	import ResultRow from "#lib/components/result-row.svelte";
 	import SearchBox from "#lib/components/search-box.svelte";
 	import { favs } from "#lib/favs.svelte.js";
@@ -45,6 +44,12 @@
 	// what the space holds decides the home: the export prerendered it for the space (`data.content`), the server's own answer wins once known
 	const info = $derived(spaces.available ? spaces.info : undefined);
 	const content = $derived(info?.content.length ? info.content : data.content);
+	// one compact line about the space ("Resources · Private"): what it holds, and whether it is open or private once that is known (a member's knowledge)
+	const visibility = $derived(info ? spaces.details[info.name]?.visibility : undefined);
+	const spaceMeta = $derived([
+		...(info?.content ?? []).map((c) => t(c === "notes" ? "spaces.content.notes" : "spaces.content.resources")),
+		...(visibility ? [t(visibility === "private" ? "spaces.visibility.private" : "spaces.visibility.open")] : []),
+	].join(" · "));
 	const showNotes = $derived(content.includes("notes"));
 	const showResources = $derived(!showNotes || content.includes("resources"));
 	const favDocs = $derived(engine ? engine.docs.filter((d) => favs.has(d.id)).sort((a, b) => a.title.localeCompare(b.title, "fr")) : []);
@@ -58,8 +63,8 @@
 		<CortexMark size={72} />
 		<div class="min-w-0 pb-2">
 			<h1 id="h-home" class="flex flex-wrap items-baseline gap-x-3 text-3xl font-semibold tracking-tight"><CortexWordmark /><span class="text-muted-foreground relative -top-[0.1125rem] text-sm leading-tight font-normal tracking-normal">{t("home.tagline")}</span></h1>
-			{#if info}
-				<p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm"><strong class="text-base">{labelOf(info)}</strong><code class="text-muted-foreground">/s/{info.name}/</code><SpaceBadges content={info.content} readOnly={info.readOnly} /></p>
+			{#if info && spaceMeta}
+				<p class="text-muted-foreground mt-1 text-sm">{spaceMeta}</p>
 			{/if}
 			<p class="text-muted-foreground mt-2">
 				{t("home.intro", { pages: data.seed.total, tags: data.seed.nbTags })}

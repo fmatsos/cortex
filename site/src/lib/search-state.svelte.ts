@@ -8,7 +8,7 @@ const KEY = storageKey("recent");
 /**
  * Shared search state: a single query for all surfaces (header field, large field of the home page and of /search/,
  * chips, facets). `/search/` is the full view; the URL (`?q=`) is authoritative there and copies back here.
- * The visible field registers its <input>: Ctrl+K and "/" (in the layout) give it focus.
+ * The field on screen registers its <input> (only a mounted one: a compact header has none): Ctrl+K and "/" (in the layout) give it focus.
  */
 class SearchState {
 	q = $state("");
@@ -42,9 +42,12 @@ class SearchState {
 		this.input = el;
 		return () => { if (this.input === el) this.input = null; };
 	}
-	focus() {
-		this.input?.focus();
-		this.input?.select();
+	/** Gives the registered field the focus; false when none is on screen (the caller then goes to the search page). */
+	focus(): boolean {
+		if (!this.input) return false;
+		this.input.focus();
+		this.input.select();
+		return true;
 	}
 	/** To call once on the browser side (not at prerender). */
 	init() {

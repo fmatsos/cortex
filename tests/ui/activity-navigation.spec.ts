@@ -48,9 +48,10 @@ test.describe("phone", () => {
   });
 
   test("the bar steps aside while the search field has the focus, and comes back", async ({ page }) => {
-    await page.goto("/wiki/concepts/alpha/");
+    // a phone header has no search field: the search page's own one
+    await page.goto("/search/");
     await expect(bar(page)).toBeVisible();
-    const field = page.getByRole("banner").locator("input[role=combobox]");
+    const field = page.locator("main input[role=combobox]");
     await field.click();
     await expect(bar(page)).toBeHidden();
     await field.blur();

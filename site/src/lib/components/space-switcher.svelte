@@ -9,8 +9,8 @@
 	import { t } from "#lib/i18n/index.js";
 
 	// The space the visitor is in, and a menu to go to another one (a `cortex serve` of several spaces only: `/api/spaces`
-	// answers) for a signed-in visitor: the title is the main label, the slug the secondary one. Hidden when there is nothing to
-	// choose: one space and no right to create another. Creating and managing are on the account page.
+	// answers) for a signed-in visitor: the title is the main label, the slug the secondary one. Not a menu when there is nothing to
+	// choose: one space and no right to create another (its name then stays, as text). Creating and managing are on the account page.
 	const shown = $derived(account.me !== null && spaces.available && !!spaces.info && (spaces.list.length > 1 || spaces.canCreate));
 	const here = $derived(spaces.info);
 	// the visibility and the members are read from each space when the menu opens (a member only: the others are open to this visitor)
@@ -24,18 +24,21 @@
 	const people = (name: string) => { const d = detailOf(name); return !d ? "" : d.visibility === "open" ? t("spaces.people.open") : t("spaces.people.members", { count: d.members.length }); };
 </script>
 
-{#if shown && here}
+{#if !shown && here && spaces.available}
+	<!-- nothing to choose (one space, or not signed in): the space the visitor is in, as text -->
+	<span class="min-w-0 truncate px-2 font-semibold" title={labelOf(here)}>{labelOf(here)}</span>
+{:else if shown && here}
 	<DropdownMenu.Root onOpenChange={(open) => {
 		if (!open) { filter = ""; return; }
 		void spaces.ensure(spaces.names);
 		// with a filter field the focus starts there (after the menu's own move to the first item)
 		if (spaces.list.length >= FILTER_FROM) setTimeout(() => filterEl?.focus());
 	}}>
-		<DropdownMenu.Trigger variant="outline" class="max-w-[11rem] gap-2 pl-3 px-2 shadow-[inset_3px_0_var(--primary)] [&_svg:not([class*='size-'])]:size-5" title="{labelOf(here)} · {here.name}" aria-label={t("spaces.switch.current", { title: labelOf(here), name: here.name })}>
-			<Icon name="space" size={20} /><span class="min-w-0 truncate font-semibold">{labelOf(here)}</span><Icon name="chevron-down" size={16} />
+		<DropdownMenu.Trigger variant="ghost" class="bg-muted/60 hover:bg-muted h-11 max-w-full min-w-0 shrink justify-start gap-1.5 px-2.5 [&_svg:not([class*='size-'])]:size-4" title="{labelOf(here)} · {here.name}" aria-label={t("spaces.switch.current", { title: labelOf(here), name: here.name })}>
+			<span class="min-w-0 truncate font-semibold">{labelOf(here)}</span><Icon name="chevron-down" size={16} />
 		</DropdownMenu.Trigger>
 		<DropdownMenu.Content align="start" class="w-80 max-w-[calc(100vw-2rem)]">
-			<DropdownMenu.Label class="border-border border-b pb-2">{t("spaces.label")}<span class="text-muted-foreground block text-sm font-normal">{t("spaces.menu.hint")}</span></DropdownMenu.Label>
+			<DropdownMenu.Label class="border-border border-b pb-2">{t("spaces.label")}</DropdownMenu.Label>
 			{#if spaces.list.length >= FILTER_FROM}
 				<div class="p-1">
 					<label for="space-filter" class="sr-only">{t("spaces.filter")}</label>

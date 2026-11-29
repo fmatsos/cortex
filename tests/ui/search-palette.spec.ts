@@ -8,11 +8,11 @@ import { mockIndex, type IndexDoc } from "./search-fixtures";
 test.use({ serviceWorkers: "block" });
 
 const DOCS: IndexDoc[] = Array.from({ length: 40 }, (_, i) => ({ id: `concepts/p${i}`, title: `Gizmo page ${i}`, description: `Description ${i}`, text: "gizmo" }));
-// the field of the page: the large one on the home page, the header one elsewhere (/tags/)
+// the field of the page: the large one on the home page and /search/, the header one elsewhere (/tags/) from 896 px: narrower, the header has none
 const field = (page: import("@playwright/test").Page) => page.getByRole("combobox").first();
 const panel = (page: import("@playwright/test").Page) => page.getByRole("listbox").locator("xpath=..");
 
-for (const [path, w, h] of [["/", 1024, 600], ["/", 800, 300], ["/", 800, 220], ["/tags/", 390, 330], ["/tags/", 844, 260], ["/tags/", 800, 200]] as const) {
+for (const [path, w, h] of [["/", 1024, 600], ["/", 800, 300], ["/", 800, 220], ["/search/", 390, 330], ["/tags/", 900, 260], ["/tags/", 900, 200]] as const) {
   test(`${path} ${w}x${h}: the open palette stays inside the visible window and its options stay reachable`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h });
     await mockIndex(page, DOCS);
@@ -51,7 +51,7 @@ test("a tall window keeps the filter chips; a short one gives their room to the 
 });
 
 test("in a short window an option opens its page and Enter runs the search", async ({ page }) => {
-  await page.setViewportSize({ width: 800, height: 240 });
+  await page.setViewportSize({ width: 900, height: 240 });
   await page.goto("/tags/");
   await field(page).click();
   await field(page).fill("zebracorn");
@@ -71,7 +71,7 @@ test("screens of the palette in a short window", async ({ page }, info) => {
   test.skip(!dir, "only with CORTEX_UI_SHOTS");
   mkdirSync(dir!, { recursive: true });
   await mockIndex(page, DOCS);
-  await page.setViewportSize({ width: 844, height: 260 });
+  await page.setViewportSize({ width: 900, height: 260 });
   await page.goto("/tags/");
   await field(page).click();
   await field(page).fill("gizmo");
