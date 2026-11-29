@@ -2,18 +2,15 @@
 
 What is planned, not started. Done work lives in the git history; design in `docs/DESIGN.md`.
 
-## Accounts on Better Auth (with the mobile app)
+## Accounts on Better Auth
 
-**When:** when the mobile app starts, not before. Until then, the home-grown accounts (`src/accounts.ts`, `src/auth.ts`, `may()` in `src/serve.ts`) cover a single owner and the spaces' memberships.
+**Status:** deferred. The mobile app does not need it: the home-grown sessions (`src/accounts.ts`, `src/auth.ts`, `src/account-api.ts`, `may()` in `src/serve.ts`) also accept an `Authorization: Bearer <token>`, and the app gets its token through a PKCE-style flow on the existing OIDC, GitHub and Google sign-ins (see "Mobile app: Capacitor"). They cover a single owner and the spaces' memberships.
 
-**What:** move sign-in, sessions and memberships to [Better Auth](https://github.com/better-auth/better-auth), a TypeScript auth library that runs on Bun with `bun:sqlite`.
-
-- A space maps to an organization of the `organization` plugin: members, roles, invitations.
-- The `bearer` / `expo` plugins give the mobile app its tokens; passkeys and 2FA come as plugins.
-- The swap stays contained to `accounts.ts`, `auth.ts` and `may()`, plus a migration of `.cortex/accounts.db` (users, sessions, memberships, per-space data).
+**What it would still bring:** moving sign-in, sessions and memberships to [Better Auth](https://github.com/better-auth/better-auth) (a TypeScript auth library that runs on Bun with `bun:sqlite`) would add passkeys and 2FA, and the `organization` plugin (a space maps to an organization: members, roles, invitations). Its `expo` plugin targets React Native and does not apply to Capacitor. Worth reopening only when passkeys, 2FA or the organization model are wanted.
 
 **Open points:**
 
+- The swap would stay contained to `accounts.ts`, `auth.ts`, `account-api.ts` and `may()`, plus a migration of `.cortex/accounts.db` (users, sessions, memberships, per-space data).
 - Better Auth sends invitations by email: it needs a mail sender, and a verified email (never match an invite on an unverified provider email).
 - Keep the single-use invite links of the spaces, or replace them with the plugin's invitations.
 
@@ -34,17 +31,17 @@ What is planned, not started. Done work lives in the git history; design in `doc
 
 ## Mobile app: Capacitor
 
-**When:** at the start of the mobile app, together with the move to Better Auth.
+**When:** at the start of the mobile app.
 
 **Decided:** the app is the SvelteKit site packaged with [Capacitor](https://capacitorjs.com/), for Android and iOS. One front end: the site, its offline service worker, its spaces and its i18n are reused as they are; the logic in plain TypeScript (`site/src/lib/*.ts`) stays shared. The site stays on SvelteKit.
 
-**Status:** step 1 (scaffold, Android) is done: Capacitor (`@capacitor/core`, `cli`, `android`, `ios`) as dev dependencies, `capacitor.config.json` (`com.fmatsos.cortex`, web assets from `.cortex/mobile-www`), `bun run mobile:web` (`cortex export` of `CORTEX_ROOT`, the UI fixture by default) and `bun run mobile:sync` (export, then `cap sync`), and the generated `android/` project. Step 2A (the site talks to a configurable instance) is done: `site/src/lib/server-url.ts` (the instance URL kept under `cortex:server`, used only inside the app; every server call goes through `apiUrl`), the `/server/` page (not in the navigation: checks `GET /api/version` and tells when the app or the instance is too old), `GET /api/version` and CORS for the app's origins in `cortex serve` (`src/app-api.ts`). Remaining: make the exported site work under the Capacitor origin (bearer tokens instead of the cookie session, which a cross-origin call does not carry (`SameSite=Lax`), service worker and offline spaces, directory URLs and the 404 shell under the bundled server), build and run the APK (needs a JDK and the Android SDK), the iOS project (`bunx cap add ios`, builds on macOS only), the share sheet plugin, notifications.
+**Status:** step 1 (scaffold, Android) is done: Capacitor (`@capacitor/core`, `cli`, `android`, `ios`) as dev dependencies, `capacitor.config.json` (`com.fmatsos.cortex`, web assets from `.cortex/mobile-www`), `bun run mobile:web` (`cortex export` of `CORTEX_ROOT`, the UI fixture by default) and `bun run mobile:sync` (export, then `cap sync`), and the generated `android/` project. Step 2A (the site talks to a configurable instance) is done: `site/src/lib/server-url.ts` (the instance URL kept under `cortex:server`, used only inside the app; every server call goes through `apiUrl`), the `/server/` page (not in the navigation: checks `GET /api/version` and tells when the app or the instance is too old), `GET /api/version` and CORS for the app's origins in `cortex serve` (`src/app-api.ts`). Step 2B (server side of the app's sign-in) is done: the existing sessions also accept `Authorization: Bearer <token>` (the cookie, `SameSite=Lax`, cannot work under the Capacitor origin), the app gets its token through a PKCE-style flow on the usual providers (`GET /api/auth/login/:provider?app_challenge=`, a single-use 60-second code on the fixed `com.fmatsos.cortex://auth` target, `POST /api/auth/app/token`), and the app's origins pass the same-origin check of the writes only with a Bearer (`src/account-api.ts`, `src/app-api.ts`). Remaining: the client side of that flow (the Capacitor Browser and App plugins, the `com.fmatsos.cortex` scheme in the Android manifest, the token kept in secure storage and sent on every call), make the exported site work under the Capacitor origin (service worker and offline spaces, directory URLs and the 404 shell under the bundled server), build and run the APK (needs a JDK and the Android SDK), the iOS project (`bunx cap add ios`, builds on macOS only), the share sheet plugin, notifications.
 
 **Releases:** mobile releases are decoupled from the web ones: their own tag (`app-v*`), their own workflow (`app-release.yml`, which publishes the signed APK as a GitHub release asset) and their own `versionName` / `versionCode`. The server stays compatible with the last two minor versions of the app, and the app tells the user to update the app or the instance when `GET /api/version` disagrees with its own API version (`APP_API` in the site, `API_VERSION` in `src/app-api.ts`; done in step 2A).
 
 **To build:**
 
-- Accounts through Better Auth tokens (`bearer` plugin) instead of the session cookie, since the app is not served from the instance's origin.
+- The client side of the Bearer sign-in (see Status): Browser and App plugins, the Android scheme, secure token storage, and the site sending `Authorization: Bearer` from inside the app.
 - Offline reading of several spaces (one service worker scope per space today: check how Capacitor serves the bundled site, or sync the spaces' data into the app's storage).
 - The system share sheet into a chosen space (Capacitor plugin), replacing the PWA share target.
 - Notifications, if appointments and action items land.

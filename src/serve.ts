@@ -28,7 +28,7 @@ import { readOnlyMessage, readOnlyReason } from "./read-only";
 import { addedPaths, addSpace, archiveSpace, recordable, restoreSpace } from "./space";
 import { checkTitle, spaceAdmin } from "./space-admin";
 import { legacyWorker } from "./legacy-worker";
-import { appOrigin, isApiPath, preflight, versionRoute, withCors } from "./app-api";
+import { appOrigin, bearerOf, isApiPath, preflight, versionRoute, withCors } from "./app-api";
 
 /**
  * `cortex serve`: the exported site, plus `POST /api/verify` (a human marks a page reviewed from the site). With
@@ -204,10 +204,13 @@ async function agentAskSpaces(root: string, cfg: Config, question: string, histo
 
 export { commitAndPush, pullRebase };
 
-/** Same origin only (behind the proxy the scheme may differ, the host does not); `Origin: null` is cross-origin. The mobile app's origins pass (app-api.ts). */
+/**
+ * Same origin only (behind the proxy the scheme may differ, the host does not); `Origin: null` is cross-origin. The mobile app's origins pass
+ * only with an `Authorization: Bearer` header (app-api.ts): a browser cannot be tricked into sending it cross-site (the preflight only allows the app's origins), so there is no CSRF to fear.
+ */
 export function sameOrigin(h: Headers): boolean {
   const origin = h.get("origin");
-  if (!origin || appOrigin(h)) return true;
+  if (!origin || (appOrigin(h) && bearerOf(h))) return true;
   try { return new URL(origin).host === (h.get("x-forwarded-host") ?? h.get("host")); } catch { return false; }
 }
 
