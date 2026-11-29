@@ -27,14 +27,14 @@ const inApp = (stored?: string, throws = false) => {
   return store;
 };
 
-test("in the app the base is the stored instance: every server path, a space's too, goes to it, with credentials included", () => {
+test("in the app the base is the stored instance: every server path, a space's too, goes to it, with no cookie (the Bearer carries the session)", () => {
   inApp("https://wiki.example.org/");
   expect(serverBase()).toBe("https://wiki.example.org");
   expect(apiUrl("/api/me")).toBe("https://wiki.example.org/api/me");
   expect(spaceApi("/api/ask")).toBe("https://wiki.example.org/s/pro/api/ask");
   expect(spaceApiOf("perso", "/share/api")).toBe("https://wiki.example.org/s/perso/share/api");
   expect(apiUrl(spaceApi("/api/ask"))).toBe("https://wiki.example.org/s/pro/api/ask"); // `api()` gets a URL already made: not prefixed twice
-  expect(apiCredentials()).toBe("include");
+  expect(apiCredentials()).toBe("omit"); // no cookie crosses origins: the session is a Bearer (apiHeaders)
 });
 
 test("in the app with no instance chosen, or storage that fails, the base is empty; setServerBase stores the normalised URL and forgets on an empty one", () => {

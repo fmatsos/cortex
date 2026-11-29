@@ -35,8 +35,8 @@ export function setServerBase(url: string): string {
 
 /** URL of a server path (`/api/…`, `/share/api`, `/s/<space>/api/…`); a URL already absolute (built by `spaceApi`) is left as it is. */
 export const apiUrl = (path: string): string => (/^https?:/.test(path) ? path : serverBase() + path);
-/** `include` once the server is another origin (the cookie session stays for now), `same-origin` otherwise. */
-export const apiCredentials = (): RequestCredentials => (serverBase() ? "include" : "same-origin");
+/** `omit` once the server is another origin (the app's session is a Bearer token, see `apiHeaders` of app-auth.ts: no cookie crosses origins), `same-origin` otherwise. */
+export const apiCredentials = (): RequestCredentials => (serverBase() ? "omit" : "same-origin");
 
 export type InstanceCheck = { state: "ok"; version: string; api: number } | { state: "instance-old" | "app-old"; api: number } | { state: "unreachable" };
 /** Asks `GET <url>/api/version` and compares its `api` with `APP_API`: an older server cannot serve this app, a newer one needs a newer app. */

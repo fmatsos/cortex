@@ -1,8 +1,9 @@
+import { apiHeaders } from "./app-auth";
 import { apiCredentials, apiUrl } from "./server-url";
 
 /**
  * The API of `cortex serve`: the account and the spaces at the root of the server (`/api/me*`, `/api/spaces*`), and the data of the
- * space of the page under its prefix (`/s/<space>/api/conversations*`, `journeys*`, `me/state`, `space*`; see space.ts): JSON, cookie session, never cached.
+ * space of the page under its prefix (`/s/<space>/api/conversations*`, `journeys*`, `me/state`, `space*`; see space.ts): JSON, cookie session (a Bearer token in the app, see app-auth.ts), never cached.
  */
 export class ApiError extends Error {
 	/** `detail`: what the server said (`{ error }` of its answer), in its own language: shown as it is for a refusal that explains itself (409). */
@@ -16,7 +17,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
 		res = await fetch(apiUrl(path), {
 			method: init.method ?? "GET",
 			credentials: apiCredentials(),
-			headers: init.body === undefined ? undefined : { "content-type": "application/json" },
+			headers: apiHeaders(init.body === undefined ? {} : { "content-type": "application/json" }),
 			body: init.body === undefined ? undefined : JSON.stringify(init.body),
 			signal: init.signal,
 		});
