@@ -27,7 +27,7 @@ test("GET /api/version answers the package version and the API version, with no 
   const at = await start();
   const r = await fetch(`${at}/api/version`);
   expect(r.status).toBe(200);
-  expect(await r.json()).toEqual({ version: pkg.version, api: API_VERSION });
+  expect(await r.json()).toEqual({ version: pkg.version, api: API_VERSION, site: 1 });
   expect(r.headers.get("cache-control")).toBe("no-store");
   expect(r.headers.get("access-control-allow-origin")).toBeNull(); // no Origin: nothing to allow
   expect((await fetch(`${at}/api/version`, { method: "POST" })).status).toBe(405);
@@ -38,6 +38,7 @@ test("an app origin gets the CORS headers on the API (the version, a POST with a
   for (const origin of APP_ORIGINS) {
     const v = await fetch(`${at}/api/version`, { headers: { origin } });
     expect([v.headers.get("access-control-allow-origin"), v.headers.get("access-control-allow-credentials"), v.headers.get("vary")]).toEqual([origin, "true", "Origin"]);
+    expect(v.headers.get("access-control-expose-headers")).toBe("x-ask-history-turns, etag, retry-after"); // the app reads the ETag and Retry-After of /api/site
     const p = await markdown(at, origin, { authorization: "Bearer t" });
     expect(p.status).toBe(200); // the origin check lets the app in, with its Bearer
     expect(p.headers.get("access-control-allow-origin")).toBe(origin);
@@ -66,7 +67,7 @@ test("a cross-origin POST from another origin is still refused (403, no CORS hea
   expect(pre.headers.get("access-control-allow-credentials")).toBe("true");
   expect(pre.headers.get("vary")).toBe("Origin");
   expect(pre.headers.get("access-control-allow-methods")).toContain("POST");
-  expect(pre.headers.get("access-control-allow-headers")).toBe("content-type, authorization");
+  expect(pre.headers.get("access-control-allow-headers")).toBe("content-type, authorization, if-none-match");
   const space = await fetch(`${at}/s/pro/api/ask`, { method: "OPTIONS", headers: { origin: "https://localhost" } });
   expect([space.status, space.headers.get("access-control-allow-origin")]).toEqual([204, "https://localhost"]); // a space's API too
   const other = await fetch(`${at}/api/markdown`, { method: "OPTIONS", headers: { origin: "https://evil.example" } });

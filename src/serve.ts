@@ -29,6 +29,7 @@ import { addedPaths, addSpace, archiveSpace, recordable, restoreSpace } from "./
 import { checkTitle, spaceAdmin } from "./space-admin";
 import { legacyWorker } from "./legacy-worker";
 import { appOrigin, bearerOf, isApiPath, preflight, versionRoute, withCors } from "./app-api";
+import { siteApiRoute, siteDbReader } from "./site-api-route";
 
 /**
  * `cortex serve`: the exported site, plus `POST /api/verify` (a human marks a page reviewed from the site). With
@@ -42,6 +43,7 @@ import { appOrigin, bearerOf, isApiPath, preflight, versionRoute, withCors } fro
  * An entry that fails stays in `inbox/` and is retried at the next share, sync or start.
  * `GET /api/search`: the hybrid search with the site's operators, and with `judge=1` the judge's ranking (src/search-api.ts).
  * In a multi-space instance, `GET /api/search?q=…&spaces=a,b|all` at the root searches several spaces for a signed-in visitor (`searchAcross`).
+ * `GET /api/site/*`: the read API over `.cortex/site.db`, the derived store the export writes (src/site-api.ts, docs/SITE-API.md); never written here, reopened after each rebuild.
  * `GET /api/status`: is the site being rebuilt (a build running or waiting), and how the last one ended; the site shows a small indicator.
  * `GET /api/version`, and CORS on the API for the mobile app's origins only (src/app-api.ts).
  * `POST /api/compile`: compiles the space's pending sources now, one `cortex compile <id> --batch` child at a time, each committed (with
@@ -310,6 +312,7 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
   // the newest complete build of a previous run is served at once; the other folder is where the next build goes
   const done = dirs.map((d) => completedAt(d)), previous = done[0] === undefined && done[1] === undefined ? undefined : (done[1] ?? -1) > (done[0] ?? -1) ? 1 : 0;
   let current: string | undefined = previous === undefined ? undefined : dirs[previous], next = previous === undefined ? 0 : 1 - previous;
+  const siteDb = siteDbReader(join(root, ".cortex/site.db")); // written by the export (renamed into place): read-only here, reopened when its file is replaced
 
   // Rebuilds: one build at a time, in a child process, and one slot of waiting. A request made while a build runs, or while the
   // quiet time before it lasts, joins the next build: any number of requests give one build, plus one if they came during it.
@@ -337,6 +340,7 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
             if (!existsSync(join(out, "index.html"))) throw new Error("the export wrote no index.html");
             markComplete(out);
             current = out; next = 1 - next;
+            siteDb.get(); // the export renamed a new site.db into place before it ended: take it now (a request would, at its first call)
             last = { at: new Date().toISOString(), ok: true, ms: Math.round(performance.now() - t0) }; // with the swap: "not building" is only seen once the new site is served
             say(`site rebuilt in ${took()} (${out}), ${asked(n)}`);
             void reindex(); // after the swap: the site never waits for the embeddings
@@ -465,7 +469,7 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
     async sync() { await serial(pull); void rebuild(); void ingest(); },
     rebuild() { void rebuild(); },
     // stopping the server stops the export child too (it holds site/.export.lock)
-    stop() { stopped = true; exporter?.kill(); compiler?.kill(); },
+    stop() { stopped = true; exporter?.kill(); compiler?.kill(); siteDb.close(); },
     current: () => current,
     async halt() { site.stop(); await exporter?.exited.catch(() => {}); await building?.catch(() => {}); await compiling?.catch(() => {}); },
     async fetch(req, srv, url) {
@@ -538,6 +542,7 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
           return Response.json({ error: (e as Error).message }, { status: 500, headers });
         }
       }
+      if (url.pathname === "/api/site" || url.pathname.startsWith("/api/site/")) return siteApiRoute(req, url, siteDb, say); // the access check already ran (the space's visibility); GET and HEAD only
       if (url.pathname === "/api/markdown") {
         // a Markdown text drawn as the wiki's pages are (the same sanitized renderer): the preview of the site's Add page. No model, nothing written
         if (req.method !== "POST") return new Response(null, { status: 405 });
