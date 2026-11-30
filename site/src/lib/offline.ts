@@ -10,7 +10,7 @@ import { getLocale, intlLocale, t } from "./i18n/index";
 export const NETWORK_TIMEOUT_MS = 3000;
 /** Maximum number of entries kept "on the fly" (visited pages): beyond it, the oldest are removed. */
 export const MAX_RUNTIME_ENTRIES = 120;
-/** Average size of a wiki file (a page = its HTML + its `__data.json`, about 40 KB, measured): used to estimate the full download. */
+/** Average size of a wiki file (a page = its HTML, which inlines its data, + the mirror JSON of that data: about 40 KB, measured when the data was a `__data.json`, not measured again): used to estimate the full download. */
 export const AVG_WIKI_FILE_BYTES = 20 * 1024;
 
 /** Prefix of this wiki's caches: the namespace AND the scope, because CacheStorage is shared per origin (neighboring subpaths). */
@@ -44,27 +44,36 @@ export function cacheKey(href: string): string {
 	return u.href;
 }
 
-/** Statuses for which a local copy is better than the response: temporary outages. 404 and 410 are real absences: never masked. */
 /**
- * The server's API (`/api/…`: accounts, assistant, review) under this scope: never cached nor answered by the service worker, or a
- * signed-out visitor would still read the previous user's `/api/me`, and the sign-in redirections would meet the offline page.
+ * Manifest path of a file of the static mirror of the page API (`api/site/pages/<id>.json`, see `routes/api/site/`): the data of a wiki page,
+ * the same JSON the live `/api/site/pages/<id>` answers. It belongs to the page: kept with it, on demand. The live endpoint has no `.json`.
  */
-export function isApiPath(href: string, scope: string): boolean {
-	const base = new URL(scope).pathname.replace(/\/?$/, "/");
-	return new URL(href).pathname.startsWith(`${base}api/`);
+export function isMirrorPath(path: string): boolean {
+	const p = path.replace(/^\/+/, "");
+	return p.startsWith("api/site/pages/") && p.endsWith(".json");
 }
 
+/**
+ * The server's API (`/api/…`: accounts, assistant, review, the live `/api/site`) under this scope: never cached nor answered by the service worker, or a
+ * signed-out visitor would still read the previous user's `/api/me`, and the sign-in redirections would meet the offline page. The static mirror
+ * (`isMirrorPath`) is a file of the site, not the API: it is cached like the page it belongs to.
+ */
+export function isApiPath(href: string, scope: string): boolean {
+	const base = new URL(scope).pathname.replace(/\/?$/, "/"), path = new URL(href).pathname;
+	return path.startsWith(`${base}api/`) && !isMirrorPath(path.slice(base.length));
+}
+
+/** Statuses for which a local copy is better than the response: temporary outages. 404 and 410 are real absences: never masked. */
 export function isTemporaryFailure(status: number): boolean {
 	return status >= 500 || status === 408 || status === 429;
 }
 
 /**
  * Manifest path (relative to the scope, possibly with a leading `/`): on-demand content (a wiki page or
- * its data) rather than base? (Tags have no page of their own: they lead to the search.) The base: resources, home, lists (`tags/`, `log/`, `graph/`, `search/`) and index.
+ * its data: the mirror JSON) rather than base? (Tags have no page of their own: they lead to the search.) The base: resources, home, lists (`tags/`, `log/`, `graph/`, `search/`) and index.
  */
 export function isContentPath(path: string): boolean {
-	const p = path.replace(/^\/+/, "");
-	return p.startsWith("wiki/");
+	return path.replace(/^\/+/, "").startsWith("wiki/") || isMirrorPath(path);
 }
 
 // --- Manifest of the files (incremental update) ----------------------------------------------------------------------------

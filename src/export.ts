@@ -413,7 +413,14 @@ export function frontendFingerprint(siteDir = SITE_DIR): string {
   return h.digest("hex");
 }
 
-export async function exportSite(root: string, out: string, say: (m: string) => void = console.log) {
+/**
+ * How the site gets its data (docs/SITE-API.md): `static` prerenders every page with a mirror of the API next to it (a static host serves it all);
+ * `api` leaves the converted routes unprerendered, the browser reads the live `/api/site` of `cortex serve` (`cortex export --data api`).
+ * Part of the build inputs (the `version` below), passed to the build through its variables, never through the shell's environment.
+ */
+export type SiteMode = "static" | "api";
+
+export async function exportSite(root: string, out: string, say: (m: string) => void = console.log, mode: SiteMode = "static") {
   checkOut(root, out);
   const t0 = performance.now();
   const at = exportNow(); // export date and time (SOURCE_DATE_EPOCH if provided, for a reproducible export): outside the site version
@@ -435,8 +442,8 @@ export async function exportSite(root: string, out: string, say: (m: string) => 
   // version = fingerprint of the frontend (code, assets, language and options compiled into it), NOT of the data: it is written into every
   // page and into the hashed resources, so a data-dependent one would change every file at every export and leave no file in common
   // with the previous site. What the data changes is told, file by file, by the offline manifest (see `stampServiceWorker`).
-  const version = sha256(frontendFingerprint() + data.locale + data.contentLang + JSON.stringify(data.features)).slice(0, 12);
-  const vars = { CORTEX_SITE_DATA: dataDir, CORTEX_SITE_OUT: resolve(out), CORTEX_SITE_LANG: data.locale, CORTEX_SITE_CONTENT_LANG: data.contentLang, CORTEX_SITE_FEATURES: JSON.stringify(data.features), CORTEX_SITE_VERSION: version, CORTEX_SITE_DB: siteDbTmp };
+  const version = sha256(frontendFingerprint() + data.locale + data.contentLang + JSON.stringify(data.features) + mode).slice(0, 12);
+  const vars = { CORTEX_SITE_DATA: dataDir, CORTEX_SITE_OUT: resolve(out), CORTEX_SITE_LANG: data.locale, CORTEX_SITE_CONTENT_LANG: data.contentLang, CORTEX_SITE_FEATURES: JSON.stringify(data.features), CORTEX_SITE_VERSION: version, CORTEX_SITE_DB: siteDbTmp, CORTEX_SITE_MODE: mode };
   // The build is process-global (env, cwd, console) and shares site/.svelte-kit: one at a time per machine.
   const unlock = lockBuild();
   // The build reads these from the environment (SvelteKit's forked workers reload vite.config.ts): set for the build only, then restored.

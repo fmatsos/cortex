@@ -47,8 +47,8 @@ export const fetchGraph = async (): Promise<GraphData> => {
 };
 
 /**
- * The pages of a route with their whole content. The site already ships it: every page is prerendered with its data
- * (`wiki/<id>/__data.json`: title, type, summary and the Markdown), and SvelteKit's `preloadData` reads it. One page at a
+ * The pages of a route with their whole content. The site already ships it: the load of the wiki route reads each page through the SiteSource
+ * (`lib/data/`: the static mirror `api/site/pages/<id>.json` or the live API, both with the Markdown), and SvelteKit's `preloadData` runs it. One page at a
  * time, because the router keeps a single preload at a time. A page the wiki does not have is left out (the export says so);
  * one whose data could not be read stays without its content (`partial`): the export is written anyway.
  */

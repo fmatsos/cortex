@@ -14,6 +14,7 @@ import { staticServer } from "./static-server";
 // the measure (as in fonts.spec.ts); the files that changed are told by comparing the two exports byte for byte.
 const here = import.meta.dirname;
 const PAGE = "wiki/concepts/beta/";
+const DATA = "api/site/pages/concepts/beta.json"; // the page's data: the static mirror of the page API (site/src/routes/api/site/)
 const SENTENCE = "A quokka sentence added after the first export.";
 
 const sha = (f: string) => createHash("sha256").update(readFileSync(f)).digest("hex");
@@ -63,7 +64,7 @@ test.describe("incremental offline update", () => {
     // what changed between the two exports (the service worker's script and the files it never caches left aside)
     const changed = filesOf(out2).filter((f) => !filesOf(out1).includes(f) || sha(join(out1, f)) !== sha(join(out2, f)));
     const expected = changed.filter((f) => !["service-worker.js", "404.html", "_app/version.json"].includes(f)).map(urlPath).sort();
-    expect(expected).toEqual(["footer.json", "search-index.json", PAGE, `${PAGE}__data.json`].sort()); // the page, its data, the shared data
+    expect(expected).toEqual(["footer.json", "search-index.json", PAGE, DATA].sort()); // the page, its data, the shared data (no other page's: a mirror file has no site-wide `build`)
     expect(changed.some((f) => f.startsWith("_app/immutable/"))).toBe(false); // the hashed resources are the same files
 
     await page.goto(`${base}/`);
@@ -77,7 +78,7 @@ test.describe("incremental offline update", () => {
       for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) urls.push(r.url);
       return urls;
     });
-    await expect.poll(async () => (await cached()).filter((u) => /\/wiki\/.*\/(__data\.json)?$/.test(u)).length).toBe(10); // 5 pages, each with its data
+    await expect.poll(async () => (await cached()).filter((u) => /\/(wiki\/.*\/|api\/site\/pages\/.*\.json)$/.test(u)).length).toBe(10); // 5 pages, each with its data
     const before = await page.evaluate(async () => (await caches.keys()).sort());
     expect(before).toHaveLength(2); // base and visited pages
 
@@ -102,7 +103,7 @@ test.describe("incremental offline update", () => {
     expect(paths).toEqual(expected);
     expect(downloaded).toHaveLength(expected.length); // each once
     expect(downloaded.some((u) => /\/_app\/immutable\//.test(u.pathname) || /cascadia/.test(u.pathname))).toBe(false);
-    expect(downloaded.some((u) => u.pathname.startsWith("/api/"))).toBe(false);
+    expect(downloaded.some((u) => u.pathname.startsWith("/api/") && u.pathname !== `/${DATA}`)).toBe(false); // the live API is never fetched (the mirror file of the page is a file of the site)
 
     // the server goes away: the changed page reads up to date, the pages that did not change are still there
     down = true;

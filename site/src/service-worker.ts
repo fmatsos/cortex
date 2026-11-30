@@ -5,7 +5,7 @@ import { version } from "$app/env";
 import { assets, immutable, prerendered } from "$app/manifest";
 import { self } from "$app/service-worker";
 import {
-	MANIFEST_PLACEHOLDER, MAX_RUNTIME_ENTRIES, NETWORK_TIMEOUT_MS, cacheKey, cacheNames, diffManifests, isApiPath, isTemporaryFailure, isContentPath,
+	MANIFEST_PLACEHOLDER, MAX_RUNTIME_ENTRIES, NETWORK_TIMEOUT_MS, cacheKey, cacheNames, diffManifests, isApiPath, isMirrorPath, isTemporaryFailure, isContentPath,
 	manifestKey, obsoleteCaches, offlineFallbackHtml, oldestToEvict, parseManifest, pool, staleImmutable, withTimeout,
 	type OfflineState, type ToWorker,
 } from "#lib/offline.js";
@@ -13,7 +13,8 @@ import {
 // Offline (see docs/DESIGN.md, "Hors ligne"). Two levels:
 //  - the base (`_app/` resources, pages outside `wiki/`, search index, graph) is precached at installation;
 //  - wiki pages are kept as they are visited (`runtime` cache, bounded), or all at once on explicit
-//    request ("Download the whole wiki", `download-all` message).
+//    request ("Download the whole wiki", `download-all` message). A page is its HTML and its mirror JSON (`api/site/pages/<id>.json`,
+//    the data a client navigation fetches): both are content, neither is precached.
 //
 // Incremental update. `cortex export` writes into this file, once the site is built, a manifest: a content fingerprint of
 // every file that is not under `_app/immutable/` (those are named by their content). A new version keeps the manifest of its
@@ -39,7 +40,7 @@ const LAZY = /cascadia-code/;
 const CORE = files.filter((f) => !isContentPath(f.path) && !LAZY.test(f.path));
 const CORE_HREFS = new Set(CORE.map((f) => f.href));
 const WIKI = files.filter((f) => isContentPath(f.path));
-const WIKI_PAGES = WIKI.filter((f) => !f.path.endsWith("__data.json")).length;
+const WIKI_PAGES = WIKI.filter((f) => !isMirrorPath(f.path)).length;
 
 // --- State broadcast to pages ----------------------------------------------------------------------------------------
 

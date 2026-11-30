@@ -1,0 +1,18 @@
+import type { PageData } from "#lib/types.js";
+import { httpSource } from "./http-source.js";
+import { staticSource } from "./static-source.js";
+
+/** What the wiki route shows of one page: the page, and for each related page the titles of the sources it shares with this one. */
+export type PageResult = { page: PageData; shared: Record<string, string[]> };
+export type Fetch = typeof fetch;
+
+/**
+ * Where the routes read their data (docs/SITE-API.md, section 4): one method per endpoint of `/api/site`, no server code, so a route runs
+ * the same in the browser, in the app and during the prerender. `undefined`: not found.
+ */
+export interface SiteSource {
+	page(id: string, f: Fetch): Promise<PageResult | undefined>;
+}
+
+declare const __SITE_MODE__: "static" | "api" | undefined; // `cortex export --data static|api` (vite.config.ts); undefined outside a build
+export const siteSource = (): SiteSource => (typeof __SITE_MODE__ !== "undefined" && __SITE_MODE__ === "api" ? httpSource : staticSource);

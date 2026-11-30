@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { expect, test } from "./helpers";
+import { expect, test, mirrorFile } from "./helpers";
 
 // Save and export of the graph journeys: the buttons of the journey panel, the state beside them, the dialogs, the link to the
 // saved copy (`journey=<id>` in the address), and the account page's Open and Export. There is no `cortex serve` here: `/api/*`
@@ -27,6 +27,7 @@ const newMock = (over: Partial<Mock> = {}): Mock => ({ providers: PROVIDERS, me:
 
 async function mockApi(page: Page, m: Mock) {
   await page.route("**/api/**", async (route) => {
+    if (mirrorFile(route.request().url())) return route.fallback();
     const req = route.request(), url = new URL(req.url()), path = url.pathname, method = req.method();
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     const body = () => (req.postData() ? JSON.parse(req.postData()!) : {});

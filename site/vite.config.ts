@@ -10,7 +10,8 @@ const out = process.env.CORTEX_SITE_OUT ?? "build";
 export default defineConfig({
   // UI language of the prerendered site: `language` of cortex.json, resolved by `cortex export` (en by default)
   // optional notions (cortex.json `review`, `drafts`): off unless `cortex export` turns them on
-  define: { __CORTEX_LOCALE__: JSON.stringify(process.env.CORTEX_SITE_LANG ?? "en"), __CORTEX_CONTENT_LANG__: JSON.stringify(process.env.CORTEX_SITE_CONTENT_LANG ?? process.env.CORTEX_SITE_LANG ?? "en"), __CORTEX_FEATURES__: process.env.CORTEX_SITE_FEATURES ?? '{"review":false,"drafts":false}' },
+  // __SITE_MODE__ (`cortex export --data static|api`, docs/SITE-API.md): where the pages read their data, and whether the converted routes are prerendered
+  define: { __SITE_MODE__: JSON.stringify(process.env.CORTEX_SITE_MODE === "api" ? "api" : "static"), __CORTEX_LOCALE__: JSON.stringify(process.env.CORTEX_SITE_LANG ?? "en"), __CORTEX_CONTENT_LANG__: JSON.stringify(process.env.CORTEX_SITE_CONTENT_LANG ?? process.env.CORTEX_SITE_LANG ?? "en"), __CORTEX_FEATURES__: process.env.CORTEX_SITE_FEATURES ?? '{"review":false,"drafts":false}' },
   plugins: [
     tailwindcss(),
     sveltekit({

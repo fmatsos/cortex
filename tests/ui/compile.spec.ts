@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./helpers";
+import { expect, test, mirrorFile } from "./helpers";
 
 // "Compile the queue", the entry of the account menu of a `cortex serve` site (a signed-in member of the space). There is no server here:
 // the answers of /api/compile are mocks. Service workers are blocked so that a reload never lets one answer in place of the mock.
@@ -11,6 +11,7 @@ type Status = { running: boolean; pending: number; done: number; failed: number;
 async function mock(page: Page, opts: { get: number; reads?: Status[]; started?: Status; post?: { status: number; error: string } }) {
   const posts: { origin: string | undefined }[] = [], reads = [...(opts.reads ?? [])];
   await page.route("**/api/**", (route) => {
+    if (mirrorFile(route.request().url())) return route.fallback();
     const req = route.request(), path = new URL(req.url()).pathname;
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (path === "/api/auth/methods") return json({ providers: [{ id: "oidc", label: "Authelia" }] });

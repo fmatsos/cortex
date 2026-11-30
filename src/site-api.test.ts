@@ -228,6 +228,21 @@ test("pages/<id>: the whole page of an id with slashes, the parts asked for, the
   const sizes = big.model.data.pages.map((p) => bytes(big.get(`pages/${p.id}`).body));
   expect(Math.max(...sizes)).toBeLessThan(12 * 1024); // the budget of one page, uncompressed
 });
+test("pages/<id> with every part gives what data.json gives, for every page of a wiki with ties and repeats; only `tags` differ (alphabetical, once each)", () => {
+  // what the static mirror of the wiki route is made of: the same fields, in the same order, so the same page is drawn (the fixture alone has no equal titles)
+  const parts = "html,md,toc,notes,sources,backlinks,related", { pages } = big.model.data;
+  expect(pages.length).toBeGreaterThan(300);
+  let reordered = 0;
+  for (const d of pages) {
+    const { page, shared } = big.get(`pages/${d.id}?include=${parts}`).body;
+    for (const k of ["html", "md", "toc", "notes", "sources", "backlinks", "related", "title", "description", "status", "type", "partial", "needsReview", "verified", "generated", "stale_after"] as const) expect(page[k], `${d.id}: ${k}`).toEqual(d[k]);
+    expect(shared, d.id).toEqual(sharedOf(big, d));
+    expect(page.tags, d.id).toEqual([...new Set(d.tags)].sort());
+    if (JSON.stringify(page.tags) !== JSON.stringify(d.tags)) reordered++;
+  }
+  expect(reordered).toBeGreaterThan(0); // the generated front matters do repeat and unsort tags: the difference is real, and it is the only one
+});
+
 /** `sharedSources` of the site, computed from the model: what `shared` must be. */
 function sharedOf(a: Api, page: Model["data"]["pages"][number]) {
   const mine = new Set(page.sources.map((s) => s.id)), out: Record<string, string[]> = {};

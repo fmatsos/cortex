@@ -229,7 +229,8 @@ try {
         break;
       }
       const { exportSite } = await import("./export"); // Vite, Svelte and force-graph are only loaded here
-      await exportSite(root, o.out ?? join(root, ".cortex/site"));
+      if (o.data !== undefined && o.data !== "static" && o.data !== "api") throw usage(`--data expects static or api (got: ${o.data}).`);
+      await exportSite(root, o.out ?? join(root, ".cortex/site"), undefined, o.data);
       break;
     }
     case "ls": {

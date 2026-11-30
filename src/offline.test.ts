@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-	cacheKey, cacheNames, cachePrefix, estimateBytes, formatBytes, isApiPath, isTemporaryFailure, isContentPath, obsoleteCaches,
+	cacheKey, cacheNames, cachePrefix, estimateBytes, formatBytes, isApiPath, isMirrorPath, isTemporaryFailure, isContentPath, obsoleteCaches,
 	offlineFallbackHtml, oldestToEvict, percent, pool, staleImmutable, withTimeout, AVG_WIKI_FILE_BYTES,
 	diffManifests, manifestKey, manifestPath, parseManifest,
 } from "../site/src/lib/offline";
@@ -29,7 +29,8 @@ test("seules les anciennes versions du wiki de cette portée sont supprimées", 
 
 test("la clé de cache ignore les paramètres de recherche et l'ancre", () => {
 	expect(cacheKey("https://wiki.example/search/?q=contexte&x=1#haut")).toBe("https://wiki.example/search/");
-	expect(cacheKey("https://wiki.example/wiki/concepts/a/__data.json?x-sveltekit-invalidated=01")).toBe("https://wiki.example/wiki/concepts/a/__data.json");
+	expect(cacheKey("https://wiki.example/tags/__data.json?x-sveltekit-invalidated=01")).toBe("https://wiki.example/tags/__data.json");
+	expect(cacheKey("https://wiki.example/api/site/pages/concepts/a.json?x=1")).toBe("https://wiki.example/api/site/pages/concepts/a.json");
 	expect(cacheKey("https://wiki.example/")).toBe("https://wiki.example/");
 });
 
@@ -45,9 +46,24 @@ test("l'API du serveur n'est jamais servie ni gardée par le service worker, à 
 	for (const u of [`${ROOT}wiki/api/x/`, `${ROOT}apix/`, `${ROOT}`, `${SUB}wiki/a/`]) expect(isApiPath(u, u.startsWith(SUB) ? SUB : ROOT)).toBe(false);
 });
 
+test("the live /api/site is the API (never cached), its static mirror is a file of the site (cached with the page)", () => {
+	// the mirror: `api/site/pages/<id>.json`, at the root and under a sub-path
+	for (const [u, scope] of [[`${ROOT}api/site/pages/concepts/a.json`, ROOT], [`${SUB}api/site/pages/concepts/a.json`, SUB]] as const) {
+		expect(isApiPath(u, scope)).toBe(false);
+		expect(isApiPath(`${u}?x=1`, scope)).toBe(false);
+	}
+	// the live endpoints: no `.json`, or not under pages/
+	for (const u of [`${ROOT}api/site/pages/concepts/a`, `${ROOT}api/site/pages?ids=a,b`, `${ROOT}api/site/tags`, `${ROOT}api/site/meta`, `${ROOT}api/site/pages/concepts/a?include=md`, `${SUB}api/site/pages/concepts/a`, `${ROOT}api/me`, `${ROOT}api/site/tags.json`]) expect(isApiPath(u, u.startsWith(SUB) ? SUB : ROOT)).toBe(true);
+	expect(isMirrorPath("api/site/pages/concepts/a.json")).toBe(true);
+	expect(isMirrorPath("/api/site/pages/a/b/c.json")).toBe(true);
+	for (const p of ["api/site/pages/concepts/a", "api/site/tags.json", "api/me", "wiki/api/site/pages/a.json", "wiki/concepts/a/"]) expect(isMirrorPath(p)).toBe(false);
+});
+
 test("pages du wiki et socle", () => {
 	expect(isContentPath("wiki/concepts/a/")).toBe(true);
-	expect(isContentPath("/wiki/concepts/a/__data.json")).toBe(true);
+	expect(isContentPath("/api/site/pages/concepts/a.json")).toBe(true); // the data of a page: kept with it, on demand, never precached
+	expect(isContentPath("api/site/pages/concepts/a")).toBe(false);
+	expect(isContentPath("api/site/tags.json")).toBe(false);
 	for (const p of ["", "tags/", "tags/__data.json", "log/", "search/", "search-index.json", "graph.json", "_app/immutable/x.js", "wikis/x/"]) expect(isContentPath(p)).toBe(false);
 });
 
@@ -121,7 +137,7 @@ test("the offline fallback page follows the locale and escapes the scope", () =>
 test("le manifeste : un fichier de l'export devient le chemin que le service worker met en cache", () => {
 	expect(manifestPath("index.html")).toBe("");
 	expect(manifestPath("wiki/concepts/a/index.html")).toBe("wiki/concepts/a/");
-	expect(manifestPath("wiki/concepts/a/__data.json")).toBe("wiki/concepts/a/__data.json");
+	expect(manifestPath("api/site/pages/concepts/a.json")).toBe("api/site/pages/concepts/a.json");
 	expect(manifestPath("graph.json")).toBe("graph.json");
 	expect(manifestPath("404.html")).toBe("404.html");
 	expect(manifestPath("tags\\index.html")).toBe("tags/");
@@ -135,9 +151,9 @@ test("le manifeste d'un service worker : lu s'il est complet, absent sinon (dév
 });
 
 test("comparer deux manifestes : ajoutés, modifiés, supprimés, identiques", () => {
-	const prev = { "": "h0", "wiki/a/": "a1", "wiki/a/__data.json": "d1", "wiki/b/": "b1", "graph.json": "g1" };
-	const next = { "": "h0", "wiki/a/": "a2", "wiki/a/__data.json": "d1", "wiki/c/": "c1", "graph.json": "g1" };
-	expect(diffManifests(prev, next)).toEqual({ added: ["wiki/c/"], changed: ["wiki/a/"], removed: ["wiki/b/"], same: ["", "graph.json", "wiki/a/__data.json"] });
+	const prev = { "": "h0", "wiki/a/": "a1", "api/site/pages/a.json": "d1", "wiki/b/": "b1", "graph.json": "g1" };
+	const next = { "": "h0", "wiki/a/": "a2", "api/site/pages/a.json": "d1", "wiki/c/": "c1", "graph.json": "g1" };
+	expect(diffManifests(prev, next)).toEqual({ added: ["wiki/c/"], changed: ["wiki/a/"], removed: ["wiki/b/"], same: ["", "api/site/pages/a.json", "graph.json"] });
 	// no previous manifest (first installation, older version): everything is to download
 	expect(diffManifests(undefined, next)).toEqual({ added: Object.keys(next).sort(), changed: [], removed: [], same: [] });
 	// identical: nothing to download

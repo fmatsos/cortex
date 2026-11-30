@@ -67,6 +67,12 @@ async function mount(page: Page, m: Mock, space = "demo") {
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     const body = () => (req.postData() ? JSON.parse(req.postData()!) : {});
     const own = path.match(/^\/s\/([a-z0-9-]+)(\/api\/.*)$/);
+    // the mirror of the page API (`api/site/pages/<id>.json`) is a file of the space's static build, not part of the mocked API
+    const mirror = path.match(/^(?:\/s\/[a-z0-9-]+)?(\/api\/site\/pages\/.+\.json)$/);
+    if (mirror) {
+      const response = await route.fetch({ url: origin + mirror[1] }).catch(() => undefined);
+      return response ? route.fulfill({ response }).catch(() => {}) : undefined;
+    }
     if (path.startsWith("/api/") || own) {
       m.calls.push(`${method} ${path}`);
       const api = own ? own[2]! : path, name = own?.[1];

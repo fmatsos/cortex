@@ -542,7 +542,12 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
           return Response.json({ error: (e as Error).message }, { status: 500, headers });
         }
       }
-      if (url.pathname === "/api/site" || url.pathname.startsWith("/api/site/")) return siteApiRoute(req, url, siteDb, say); // the access check already ran (the space's visibility); GET and HEAD only
+      if (url.pathname === "/api/site" || url.pathname.startsWith("/api/site/")) {
+        // the static mirror of the page API (`api/site/pages/<id>.json`, written by a static build) is a file of the site: it goes on to the files below, not to the live
+        // route (which would look for a page whose id ends in `.json`). Only that folder; nothing else of the live API is ever a file. The access check already ran (the space's visibility).
+        const mirror = url.pathname.startsWith("/api/site/pages/") && url.pathname.endsWith(".json") && current && fileFor(current, url.pathname);
+        if (!mirror) return siteApiRoute(req, url, siteDb, say); // GET and HEAD only
+      }
       if (url.pathname === "/api/markdown") {
         // a Markdown text drawn as the wiki's pages are (the same sanitized renderer): the preview of the site's Add page. No model, nothing written
         if (req.method !== "POST") return new Response(null, { status: 405 });

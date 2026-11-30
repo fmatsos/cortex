@@ -18,6 +18,10 @@ import { copyFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 const [out] = Bun.argv.slice(2);
 mkdirSync(out, { recursive: true });
 writeFileSync(out + "/index.html", "site");
+if (process.env.MIRROR_BODY) {
+  mkdirSync(out + "/api/site/pages/concepts", { recursive: true });
+  writeFileSync(out + "/api/site/pages/concepts/alpha.json", process.env.MIRROR_BODY);
+}
 const source = process.env.SITE_DB_SOURCE;
 if (source) {
   const cortex = process.env.CORTEX_ROOT + "/.cortex";
@@ -41,7 +45,7 @@ beforeAll(async () => {
 afterAll(() => { if (saved === undefined) delete process.env[SECRET]; else process.env[SECRET] = saved; delete process.env.SITE_DB_SOURCE; });
 
 const servers: { stop(force?: boolean): unknown }[] = [];
-afterEach(() => { servers.splice(0).forEach((s) => s.stop(true)); delete process.env.SITE_DB_SOURCE; });
+afterEach(() => { servers.splice(0).forEach((s) => s.stop(true)); delete process.env.SITE_DB_SOURCE; delete process.env.MIRROR_BODY; });
 /** A served instance; `db` is the site.db the fake export puts in each space (null: the export wrote nothing). */
 const start = async (root: string, db: string | null = source) => {
   if (db) process.env.SITE_DB_SOURCE = db; else delete process.env.SITE_DB_SOURCE;
@@ -259,6 +263,39 @@ test("a private space: 404 to an anonymous visitor, 200 to a member with a cooki
   expect((await get("/s/mine/api/site/meta", { "if-none-match": "*" })).status).toBe(404); // the check comes before the 304
   expect((await get("/s/open/api/site/meta")).status).toBe(200); // an open space: anyone
   expect((await get("/s/mine/api/site/meta", { ...ada.bearer, origin: "capacitor://localhost" })).headers.get("access-control-allow-origin")).toBe("capacitor://localhost");
+});
+
+test("the static mirror of a page (`api/site/pages/<id>.json`, a file of the build) is served as the file, ahead of the live route; the live endpoints are untouched", async () => {
+  process.env.MIRROR_BODY = '{"mirror":"alpha"}';
+  const root = mkdtempSync(join(tmpdir(), "cortex-siteapi-mirror-"));
+  writeFileSync(join(root, "cortex.json"), "{}");
+  mkdirSync(join(root, "wiki"), { recursive: true });
+  const { get } = await start(root);
+  const file = await get("/api/site/pages/concepts/alpha.json");
+  expect([file.status, file.headers.get("content-type")?.split(";")[0], await file.json()]).toEqual([200, "application/json", { mirror: "alpha" }]);
+  expect((await get("/api/site/pages/concepts/alpha.json", {}, { method: "HEAD" })).status).toBe(200);
+  const live = await get("/api/site/pages/concepts/alpha"); // no `.json`: the live handler, from site.db
+  expect(live.status).toBe(200);
+  expect((await live.json()).page.id).toBe("concepts/alpha");
+  expect(live.headers.get("etag")).toBe(etagOf(sourceBuild));
+  const none = await get("/api/site/pages/concepts/beta.json"); // not a file of the build: the live handler (no page has that id)
+  expect([none.status, (await none.json()).code]).toEqual([404, "page_not_found"]);
+  expect((await get("/api/site/meta.json")).status).toBe(404); // only pages/ is a mirror
+  expect((await get("/api/site/pages/..%2F..%2Fcortex.json")).status).toBe(404); // never a file outside the build
+});
+
+test("the mirror file of a page of a private space is page content: 404 to an anonymous visitor, to an invitation cookie and to another person, the file to a member", async () => {
+  process.env.MIRROR_BODY = '{"mirror":"alpha"}';
+  const root = instance(["mine"], AUTH);
+  const ada = person(root, "ada"), eve = person(root, "eve");
+  hold(root, "mine", ada.id);
+  const db = openAccounts(accountsFile(root)), invite = createInvite(db, "mine", "member", ada.id, Date.now());
+  db.close();
+  const { get } = await start(root), path = "/s/mine/api/site/pages/concepts/alpha.json";
+  for (const headers of [{}, { cookie: `cortex_invite=${invite.token}` }, eve.cookie, eve.bearer]) expect([(await get(path, headers)).status, JSON.stringify(headers).slice(0, 20)]).toEqual([404, JSON.stringify(headers).slice(0, 20)]);
+  const member = await get(path, ada.cookie);
+  expect([member.status, await member.json()]).toEqual([200, { mirror: "alpha" }]);
+  expect((await get(path, ada.bearer)).status).toBe(200);
 });
 
 test("an invitation cookie lends the site's shell, never /api/site", async () => {

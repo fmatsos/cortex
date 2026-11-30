@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./helpers";
+import { expect, test, mirrorFile } from "./helpers";
 
 // The "Compile queue" page (/queue/) of a `cortex serve` site: the sources waiting, the start, the exact counters while it runs, the summary, and the
 // tracking that survives a network failure (it says it is interrupted, and resuming only reads). There is no server here: the answers of /api/compile
@@ -12,6 +12,7 @@ async function mock(page: Page, opts: { reads: Status[]; started?: Status; get?:
   const reads = [...opts.reads];
   const net = { down: false }, posts: string[] = [], gets: number[] = [];
   await page.route("**/api/**", (route) => {
+    if (mirrorFile(route.request().url())) return route.fallback();
     const req = route.request(), path = new URL(req.url()).pathname;
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (path === "/api/auth/methods") return json({ providers: [{ id: "oidc", label: "Authelia" }] });
