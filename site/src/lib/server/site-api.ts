@@ -1,5 +1,7 @@
+import { error, json } from "@sveltejs/kit";
 import { Database } from "bun:sqlite";
 import { siteApi } from "../../../../src/site-api.js";
+import { drain, drainMaintenance, siteEndpoint, WHOLE } from "../data/page-query.js";
 
 /**
  * The real handlers of `cortex serve` (src/site-api.ts) over the `site.db` of this build (`CORTEX_SITE_DB`, the temp file `cortex export` has just written):
@@ -14,4 +16,17 @@ export function siteApiAt(pathAndQuery: string) {
 		opened = { db, build: (db.query("SELECT value FROM meta WHERE key = 'build_id'").get() as { value: string }).value };
 	}
 	return siteApi(opened.db, new URL(pathAndQuery, "http://mirror.invalid"), { build: opened.build });
+}
+
+/**
+ * The body of a list endpoint for the static mirror: the whole list (every page of the cursor, see `drain`), without `build` (the hash of the whole
+ * site.db: it would change every mirror file, and every page that inlines it, at each export). `name` is a key of `WHOLE`, `paths` or `paths/<slug>`.
+ */
+export async function mirrorJson(name: string) {
+	const get = async (p: string) => siteApiAt(siteEndpoint(p));
+	const whole = name === "maintenance" ? await drainMaintenance(get) : name in WHOLE ? await drain(get, WHOLE[name as keyof typeof WHOLE]) : undefined;
+	const { status, body } = whole ? { status: 200, body: whole } : await get(name);
+	if (status !== 200) error(status, String(body.error));
+	const { build: _, ...same } = body;
+	return json(same);
 }

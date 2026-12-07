@@ -144,7 +144,7 @@ test("export: static site, rewritten links, linked notes, raw/ not published, se
   for (const f of all) {
     const t = readFileSync(join(out, f), "utf8");
     expect(t).not.toContain("SECRET-DU-CORPS-RAW");
-    if (!f.startsWith("log/")) expect(t).not.toContain("01a1a5c9-5e80-7075-ae13-aab03b0a8697"); // the journal names raw ids in its text
+    if (!f.startsWith("log/") && f !== "api/site/log.json") expect(t).not.toContain("01a1a5c9-5e80-7075-ae13-aab03b0a8697"); // the journal (and its mirror) names raw ids in its text
   }
 }, 120_000);
 

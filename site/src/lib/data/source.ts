@@ -1,5 +1,9 @@
-import type { PageData } from "#lib/types.js";
+import type { Change } from "#lib/changes.js";
+import type { MaintenanceData, PathData } from "#lib/paths.js";
+import type { ReviewItem } from "#lib/review-queue.js";
+import type { LogEntryData, PageData } from "#lib/types.js";
 import { httpSource } from "./http-source.js";
+import type { PathSummary, TagCount } from "./shapes.js";
 import { staticSource } from "./static-source.js";
 
 /** What the wiki route shows of one page: the page, and for each related page the titles of the sources it shares with this one. */
@@ -12,6 +16,14 @@ export type Fetch = typeof fetch;
  */
 export interface SiteSource {
 	page(id: string, f: Fetch): Promise<PageResult | undefined>;
+	// The list routes show their list whole (they filter and sort it in the browser): in api mode every page of the cursor is read, in static mode the mirror holds them all.
+	tags(f: Fetch): Promise<TagCount[]>;
+	log(f: Fetch): Promise<LogEntryData[]>;
+	changes(f: Fetch): Promise<Change[]>;
+	review(f: Fetch): Promise<{ enabled: boolean; items: ReviewItem[] }>;
+	maintenance(f: Fetch): Promise<MaintenanceData>;
+	paths(f: Fetch): Promise<PathSummary[]>;
+	path(slug: string, f: Fetch): Promise<PathData | undefined>;
 }
 
 declare const __SITE_MODE__: "static" | "api" | undefined; // `cortex export --data static|api` (vite.config.ts); undefined outside a build

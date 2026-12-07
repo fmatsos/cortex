@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { changesOf } from "../site/src/lib/changes";
+import { logSearch } from "../site/src/lib/data/log-search";
 import { toPathNav } from "../site/src/lib/paths";
 import { reviewQueue } from "../site/src/lib/review-queue";
 import { buildSiteData } from "./export";
@@ -286,6 +287,7 @@ test("log: the entries as the model has them (minus `search`), newest first, fil
   expect(all.some((e) => e.sources.length)).toBe(true);
   expect(all.some((e) => e.sourceRefs.length > e.sources.length) || data.log.every((e) => e.sourceRefs.length === e.sources.length)).toBe(true);
   expect(all.every((e) => !("search" in e))).toBe(true);
+  expect(all.map(logSearch)).toEqual(data.log.map((e) => e.search)); // what the site rebuilds from an entry (lib/data/log-search.ts) is the `search` of data.json
   const r = big.get("log").body;
   expect(r.items).toHaveLength(50);
   expect(r.total).toBe(data.log.length);
