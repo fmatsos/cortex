@@ -127,7 +127,7 @@ test("offline: the mirror files are not precached, are kept with the pages as th
   await page.evaluate(() => navigator.serviceWorker.ready); // installed: its base is complete
   const base = await cached();
   expect(base.some((p) => p.startsWith("/_app/immutable/"))).toBe(true);
-  expect(base.filter((p) => p.startsWith("/api/site/pages/") || p.startsWith("/wiki/"))).toEqual([]); // no page and no page data at install (the lists' mirror files are base: list-data.spec.ts), whatever the wiki's size
+  expect(base.filter((p) => p.startsWith("/api/site/pages/") || p.startsWith("/wiki/"))).toEqual([]); // no page and no data at install, whatever the wiki's size (the lists' mirror files are on-demand too: list-data.spec.ts)
 
   await page.goto("/wiki/concepts/alpha/");
   await goTo(page, "/wiki/concepts/beta/");

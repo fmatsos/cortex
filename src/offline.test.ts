@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import {
 	cacheKey, cacheNames, cachePrefix, estimateBytes, formatBytes, isApiPath, isListMirrorPath, isMirrorPath, isTemporaryFailure, isContentPath, obsoleteCaches,
 	offlineFallbackHtml, oldestToEvict, percent, pool, staleImmutable, withTimeout, AVG_WIKI_FILE_BYTES,
-	diffManifests, manifestKey, manifestPath, parseManifest,
+	diffManifests, manifestKey, manifestPath, parseManifest, isLazyAsset, keepCacheName, shellPaths,
 } from "../site/src/lib/offline";
 import { setLocale } from "../site/src/lib/i18n/index";
 
@@ -60,12 +60,26 @@ test("the live /api/site is the API (never cached), its static mirror is a file 
 	for (const p of ["api/site/pages/concepts/a", "api/me", "wiki/api/site/pages/a.json", "wiki/concepts/a/"]) expect(isMirrorPath(p)).toBe(false);
 });
 
-test("pages du wiki et socle", () => {
+test("the shell is the hashed code and the static assets only: nothing that grows with the wiki, no lazy font", () => {
+	const shell = shellPaths(
+		["/_app/immutable/entry/start.js", "_app/immutable/assets/inter.woff2", "_app/immutable/assets/cascadia-code.woff2"],
+		["/favicon.svg", "fonts/LICENSE-inter.txt", "apple-touch-icon.png"],
+	);
+	expect([...shell].sort()).toEqual(["_app/immutable/assets/inter.woff2", "_app/immutable/entry/start.js", "apple-touch-icon.png", "favicon.svg", "fonts/LICENSE-inter.txt"]);
+	// what is prerendered or written by the export is on-demand, whatever its name: it is not in the lists a shell is made of
+	for (const p of ["", "tags/", "log/", "search/", "graph/", "wiki/concepts/a/", "search-index.json", "graph.json", "footer.json", "paths.json", "api/site/home.json", "api/site/tags.json", "api/site/paths/tour.json", "api/site/pages/concepts/a.json"]) expect(shell.has(p), p).toBe(false);
+	expect(isLazyAsset("fonts/cascadia-code.woff2")).toBe(true);
+	expect(isLazyAsset("fonts/inter.woff2")).toBe(false);
+	expect(keepCacheName(SUB)).toBe("cortex-wiki-keep:/brain/sous/");
+	expect(obsoleteCaches([keepCacheName(ROOT), "cortex-wiki:/:v1"], ROOT, "v2")).toEqual(["cortex-wiki:/:v1"]); // the setting survives the cleanup of old versions
+});
+
+test("pages du wiki : seules elles et leurs données sont bornées, les listes et l'index jamais", () => {
 	expect(isContentPath("wiki/concepts/a/")).toBe(true);
-	expect(isContentPath("/api/site/pages/concepts/a.json")).toBe(true); // the data of a page: kept with it, on demand, never precached
+	expect(isContentPath("/api/site/pages/concepts/a.json")).toBe(true);
 	expect(isContentPath("api/site/pages/concepts/a")).toBe(false);
-	// the mirror of the lists is base: precached with the list routes it serves
-	for (const p of ["api/site/tags.json", "api/site/log.json", "api/site/changes.json", "api/site/review.json", "api/site/maintenance.json", "api/site/paths.json", "/api/site/paths/tour.json"]) {
+	// the list mirror is a file of the site (the API's bypass lets it through) but not a wiki page: never evicted
+	for (const p of ["api/site/tags.json", "api/site/log.json", "api/site/changes.json", "api/site/review.json", "api/site/maintenance.json", "api/site/paths.json", "/api/site/paths/tour.json", "api/site/home.json"]) {
 		expect(isListMirrorPath(p), p).toBe(true);
 		expect(isContentPath(p), p).toBe(false);
 	}

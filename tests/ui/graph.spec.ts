@@ -92,11 +92,13 @@ test("article focus, source focus, search and sticky selection", async ({ page, 
 
 test.describe("offline", () => {
   test.use({ serviceWorkers: "allow" });
-  test("the precached renderer and graph work without a network", async ({ page, request, context }) => {
+  test("the precached renderer and the graph, kept once it was opened under the service worker, work without a network", async ({ page, request, context }) => {
     const data = await graphData(request);
     await page.goto("/graph/");
     await expect(page.locator('[data-rendered="true"] canvas.sigma-stage')).toBeVisible();
     await page.evaluate(async () => { await navigator.serviceWorker.ready; if (!navigator.serviceWorker.controller) await new Promise<void>((resolve) => navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), { once: true })); });
+    await page.reload(); // now fetched through the service worker: the page and graph.json are kept (on-demand, not precached)
+    await expect(page.locator('[data-rendered="true"] canvas.sigma-stage')).toBeVisible();
     await context.setOffline(true);
     await page.reload();
     await expect(page.locator('[data-rendered="true"] canvas.sigma-stage')).toBeVisible();

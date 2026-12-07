@@ -69,18 +69,25 @@ for (const { path, mirror, has, fixture } of ROUTES) {
   });
 }
 
-test("the mirror files of the lists belong to the base: precached at install, so a list opens offline from a page that never showed it", async ({ page, context }) => {
+test("the mirror files of the lists are on-demand: not precached, kept when a list is opened, so it opens offline afterwards", async ({ page, context }) => {
   const cached = () => page.evaluate(async () => {
     const urls: string[] = [];
     for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) urls.push(new URL(r.url).pathname);
     return urls;
   });
-  await page.goto("/");
+  await page.goto("/help/");
   await page.evaluate(() => navigator.serviceWorker.ready);
   const base = await cached();
-  const listFiles = ROUTES.filter((r) => !r.fixture || !process.env.CORTEX_UI_WIKI).map((r) => r.mirror);
-  for (const f of listFiles) expect(base, f).toContain(f);
-  expect(base.filter((p) => p.startsWith("/api/site/pages/"))).toEqual([]); // the pages' stay on demand
+  expect(base.filter((p) => p.startsWith("/api/") || p.endsWith("/") || p.endsWith(".json") && p !== "/_app/cortex-manifest.json")).toEqual([]); // the shell only: no list, no data
+  expect(base).not.toContain("/search-index.json");
+
+  await page.reload(); // controlled by the service worker from here on: what it fetches is kept
+  await goTo(page, "/tags/");
+  await expect(page.locator("main")).toContainText("#alpha");
+  await goTo(page, "/log/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect.poll(cached).toEqual(expect.arrayContaining(["/api/site/tags.json", "/api/site/log.json"]));
+  expect((await cached()).filter((p) => p.startsWith("/api/site/pages/"))).toEqual([]);
 
   await context.setOffline(true);
   await goTo(page, "/tags/");
@@ -88,4 +95,12 @@ test("the mirror files of the lists belong to the base: precached at install, so
   await goTo(page, "/log/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await context.setOffline(false);
+});
+
+test("search without the index (never opened, not stored, no network) says so and why, and offers to retry", async ({ page, context, errors }) => {
+  await context.route("**/search-index.json", (r) => r.abort("internetdisconnected"));
+  await page.goto("/search/?q=alpha");
+  await expect(page.getByText("Search index unavailable. It is not stored on this device", { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+  errors.splice(0, errors.length, ...errors.filter((e) => !e.includes("search-index.json"))); // the refused request is the point
 });

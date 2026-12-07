@@ -18,7 +18,7 @@ export function cachePrefix(scope: string): string {
 	return `cortex-wiki:${new URL(scope).pathname}:`;
 }
 
-/** `core`: base, index and explicitly downloaded pages; `runtime`: visited pages (bounded). One version = two caches. */
+/** `core`: the shell and what was downloaded on request; `runtime`: what was kept while visiting (the pages bounded). One version = two caches. */
 export function cacheNames(scope: string, version: string) {
 	const prefix = cachePrefix(scope);
 	return { prefix, core: `${prefix}${version}`, runtime: `${prefix}${version}:runtime` };
@@ -55,8 +55,8 @@ export function isMirrorPath(path: string): boolean {
 
 /**
  * The mirror of the list endpoints (`api/site/{home,tags,log,changes,review,maintenance,paths}.json`, `api/site/paths/<slug>.json`): the data of the list
- * routes and of the home and search routes (`home`). Unlike the pages' (`isMirrorPath`) these belong to the base, with the routes that read them (`tags/`, `log/`, `paths/<slug>/`, `/` are base): precached
- * at install, so a client navigation to a list works offline whatever was visited.
+ * routes and of the home and search routes (`home`). A file of the site like the pages' (`isMirrorPath`): on-demand content, kept when fetched while
+ * visiting; the only role left here is to let `isApiPath` through.
  */
 export function isListMirrorPath(path: string): boolean {
 	const p = path.replace(/^\/+/, "");
@@ -79,12 +79,29 @@ export function isTemporaryFailure(status: number): boolean {
 }
 
 /**
- * Manifest path (relative to the scope, possibly with a leading `/`): on-demand content (a wiki page or
- * its data: the mirror JSON) rather than base? (Tags have no page of their own: they lead to the search.) The base: resources, home, lists (`tags/`, `log/`, `graph/`, `search/`) and index.
+ * Shell: what the site needs to boot and whose size does not depend on the wiki: the hashed `_app/immutable/` code and styles and the static assets
+ * (icons, fonts, licenses), without the lazy ones. It is the only thing precached at install. Every other file (prerendered pages, the data, the
+ * mirror JSON, `search-index.json`, `graph.json`, `footer.json`...) is on-demand: kept when fetched while visiting, or all at once on request.
+ * The offline fallback page is not a file: the service worker builds it (`offlineFallbackHtml`).
+ */
+export function shellPaths(immutable: readonly string[], assets: readonly string[]): Set<string> {
+	return new Set([...immutable, ...assets].map((p) => p.replace(/^\/+/, "")).filter((p) => !isLazyAsset(p)));
+}
+
+/** Cascadia Code (~219 KB, real code only) is not part of the shell: a page that uses it asks for it, and it is kept then. */
+export const isLazyAsset = (path: string) => /cascadia-code/.test(path);
+
+/**
+ * Manifest path (relative to the scope, possibly with a leading `/`): a wiki page or its data (the mirror JSON)? These are the entries the bound
+ * of the runtime cache applies to: the shared files (lists, home, `search-index.json`...) are few and a page that was just used needs them, so
+ * they are never evicted to make room for more pages.
  */
 export function isContentPath(path: string): boolean {
 	return path.replace(/^\/+/, "").startsWith("wiki/") || isMirrorPath(path);
 }
+
+/** Name of the cache that holds the "keep the whole wiki offline" setting: not versioned, so it survives updates (and not under the wiki caches' prefix, so no cleanup removes it). */
+export const keepCacheName = (scope: string) => `cortex-wiki-keep:${new URL(scope).pathname}`;
 
 // --- Manifest of the files (incremental update) ----------------------------------------------------------------------------
 
@@ -135,7 +152,7 @@ export function staleImmutable(cached: readonly string[], scope: string, known: 
 	return cached.filter((k) => k.startsWith(dir) && !known.has(k));
 }
 
-/** Keys to remove to keep only the `max` most recent (`keys` is in insertion order, oldest first). */
+/** Keys to remove to keep only the `max` most recent (`keys` is in insertion order, oldest first). Callers pass only the keys that are subject to the bound. */
 export function oldestToEvict<T>(keys: readonly T[], max: number): T[] {
 	return keys.length > max ? keys.slice(0, keys.length - max) : [];
 }
@@ -181,23 +198,25 @@ export type OfflineState = {
 	type: "state";
 	/** version of the service worker that answers (the cache's) */
 	version: string;
-	/** `preparing`: base installation; `ready`: active (hence complete base); `error`: installation impossible */
+	/** `preparing`: shell installation; `ready`: active (hence complete shell); `error`: installation impossible */
 	phase: "preparing" | "ready" | "error";
 	message?: string;
-	/** base: files to download for this version (`total`) and downloaded (`done`); `reused` = kept from the previous version, not downloaded */
+	/** shell: files to download for this version (`total`) and downloaded (`done`); `reused` = kept from the previous version, not downloaded */
 	core: { done: number; total: number; reused: number };
 	wiki: { pages: number; files: number; cached: number };
 	download: { state: DownloadState; done: number; total: number; bytes: number; message?: string };
+	/** "Keep the whole wiki offline" is on for this device */
+	keep: boolean;
 };
 
-export type ToWorker = { type: "status" } | { type: "download-all" } | { type: "cancel" };
+export type ToWorker = { type: "status" } | { type: "download-all" } | { type: "cancel" } | { type: "keep"; on: boolean };
 
 export const isOfflineState = (m: unknown): m is OfflineState => typeof m === "object" && m !== null && (m as { type?: unknown }).type === "state";
 
 /** Progress as a whole percentage, bounded (0 if the total is unknown). */
 export const percent = (done: number, total: number) => (total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 0);
 
-/** Fallback page of an offline navigation to a never-visited page (minimal HTML: the base is not guaranteed). */
+/** Fallback page of an offline navigation to a never-visited page (minimal HTML: nothing else is guaranteed). */
 export function offlineFallbackHtml(scope: string): string {
 	const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 	return `<!doctype html><html lang="${getLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>${esc(t("offline.fallback.title"))} · Cortex</title></head><body style="font-family:system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1rem;line-height:1.6"><h1>${esc(t("offline.fallback.title"))}</h1><p>${esc(t("offline.fallback.body"))}</p><p><a href="${esc(scope)}">${esc(t("offline.fallback.home"))}</a></p></body></html>`;
