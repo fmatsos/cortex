@@ -4,9 +4,13 @@ import { join } from "node:path";
 import { sharedSources } from "../site/src/lib/article";
 import { changesOf } from "../site/src/lib/changes";
 import { drain, drainMaintenance, pageEndpoint, PAGE_INCLUDE, siteEndpoint, WHOLE, type Get } from "../site/src/lib/data/page-query";
-import { logOf, maintenanceOf, pathsOf, reviewOf, tagsOf } from "../site/src/lib/data/shapes";
+import { HOME_LOG, homeOf, logOf, maintenanceOf, pathsOf, reviewOf, tagsOf } from "../site/src/lib/data/shapes";
+import type { Key } from "../site/src/lib/i18n/index";
+import { briefs } from "../site/src/lib/news";
+import { withIds } from "../site/src/lib/log-view";
+import { TYPES } from "../site/src/lib/type-meta";
 import { reviewQueue } from "../site/src/lib/review-queue";
-import type { LogEntryData, PageData, SiteData } from "../site/src/lib/types";
+import type { GraphData, LogEntryData, PageData, SiteData } from "../site/src/lib/types";
 import { exportSite } from "./export";
 import { siteApiRoute, siteDbReader } from "./site-api-route";
 import { fixtureWiki } from "./site-api-wiki";
@@ -29,6 +33,7 @@ const files = (d: string) => (readdirSync(d, { recursive: true }) as string[]).f
 const data = () => JSON.parse(readFileSync(join(root, ".cortex/site-data/data.json"), "utf8")) as SiteData;
 const siteFile = (f: string) => JSON.parse(readFileSync(join(root, ".cortex/site-data", f), "utf8"));
 const LISTS = ["tags", "log", "changes", "review", "maintenance", "paths"]; // the list routes (step 3, batch A), `paths/<slug>/` included
+const HOME = "home"; // its mirror file (batch B), read by `/` and `/search/`
 const mirror = (id: string) => JSON.parse(readFileSync(join(staticOut, `api/site/pages/${id}.json`), "utf8"));
 const listMirror = (name: string) => JSON.parse(readFileSync(join(staticOut, `api/site/${name}.json`), "utf8"));
 
@@ -88,9 +93,10 @@ test("api mode: the wiki route is not prerendered and no mirror is written; the 
   const api = files(apiOut), stat = files(staticOut);
   expect(api.filter((f) => f.startsWith("api/") || f.startsWith("wiki/"))).toEqual([]);
   expect(api).toContain("404.html"); // the shell that a deep link falls to
-  expect(api).toContain("index.html");
+  expect(api).not.toContain("index.html"); // the home and the search route are not prerendered either (batch B): the shell answers them
+  expect(api).not.toContain("search/index.html");
   for (const f of ["graph.json", "search-index.json", "paths.json"]) expect(api).toContain(f); // not converted (yet): static files still
-  const converted = (f: string) => f.startsWith("api/") || f.startsWith("wiki/") || LISTS.some((r) => f.startsWith(`${r}/`)) || f.startsWith("_app/");
+  const converted = (f: string) => f.startsWith("api/") || f.startsWith("wiki/") || LISTS.some((r) => f.startsWith(`${r}/`)) || f === "index.html" || f.startsWith("search/") || f.startsWith("_app/");
   expect(api.filter((f) => LISTS.some((r) => f.startsWith(`${r}/`)))).toEqual([]); // the list routes are not prerendered either
   expect(stat.filter((f) => !converted(f))).toEqual(api.filter((f) => !converted(f)));
   const sw = (o: string) => readFileSync(join(o, "service-worker.js"), "utf8");
@@ -130,7 +136,7 @@ test("static mode: the list mirror files, one `paths/<slug>.json` per reading pa
   const slugs = (siteFile("paths.json") as { slug: string }[]).map((p) => p.slug);
   expect(slugs.length).toBeGreaterThan(0);
   expect(files(staticOut).filter((f) => f.startsWith("api/") && !f.startsWith("api/site/pages/"))).toEqual(
-    [...LISTS.map((n) => `api/site/${n}.json`), ...slugs.map((s) => `api/site/paths/${s}.json`)].sort());
+    [...[HOME, ...LISTS].map((n) => `api/site/${n}.json`), ...slugs.map((s) => `api/site/paths/${s}.json`)].sort());
   for (const r of LISTS) {
     expect(existsSync(join(staticOut, `${r}/index.html`)), r).toBe(true);
     expect(existsSync(join(staticOut, `${r}/__data.json`)), r).toBe(false);
@@ -167,4 +173,43 @@ test("the list routes read from the mirror what data.json gave them", () => {
   const paths = siteFile("paths.json") as { slug: string; title: string; goal: string; steps: unknown[] }[];
   expect(pathsOf(listMirror("paths"))).toEqual(paths.map((p) => ({ slug: p.slug, title: p.title, goal: p.goal, steps: p.steps.length })));
   for (const p of paths) expect(JSON.parse(readFileSync(join(staticOut, `api/site/paths/${p.slug}.json`), "utf8")).path).toEqual(p);
+});
+
+// The home and search routes (step 3, batch B): the mirror of `home`, and what the routes read from it is what their server loads gave.
+test("the home mirror is the live `home` body plus the live `log?limit=12` as `log`, without `build`", async () => {
+  const reader = siteDbReader(join(root, ".cortex/site.db")), get = liveGet(reader);
+  expect(listMirror(HOME)).toEqual({ ...noBuild((await get(HOME)).body), log: noBuild((await get(`log?limit=${HOME_LOG}`)).body) });
+  expect(listMirror(HOME).log.items.length).toBe(Math.min(HOME_LOG, data().log.length));
+  expect(existsSync(join(staticOut, "__data.json"))).toBe(false);
+  expect(existsSync(join(staticOut, "search/__data.json"))).toBe(false);
+  reader.close();
+});
+
+test("the home and the search seed read from the mirror what the server loads gave them (cards, picks, briefs, seed), tag order apart", () => {
+  const d = data(), graph = siteFile("graph.json") as GraphData, { pages, log } = d;
+  const degree = new Map(graph.nodes.map((n) => [n.id, n.degree])), deg = (id: string) => degree.get(id) ?? 0;
+  const byDegree = [...pages].sort((a, b) => deg(b.id) - deg(a.id) || a.title.localeCompare(b.title, "fr"));
+  // the tags of a card: site.db keeps them alphabetical, data.json in the order of the front matter
+  const card = (p: (typeof pages)[number]) => ({ id: p.id, type: p.type, title: p.title, description: p.description, tags: [...p.tags].sort().slice(0, 4), links: deg(p.id) });
+  const got = homeOf(listMirror(HOME), listMirror(HOME).log);
+  expect(got.day).toBe(log.length ? Math.floor(Date.parse(log[0]!.at) / 864e5) || 0 : 0);
+  expect(got.featured).toEqual(byDegree.filter((p) => (p.type === "Synthesis" || p.type === "Concept") && p.description).slice(0, 30).map(card));
+  expect(got.facts).toEqual(byDegree.filter((p) => (p.type === "Concept" || p.type === "Entity") && p.description).slice(0, 60).map(({ id, title, description }) => ({ id, title, description })));
+  expect(got.hubs).toEqual(byDegree.filter((p) => p.type !== "Source").slice(0, 6).map(card));
+  expect(got.people).toEqual(byDegree.filter((p) => p.type === "Entity").slice(0, 12).map(card));
+  const recent = pages.filter((p) => p.fromNotes).map((p) => ({ p, at: p.generated?.at ?? p.verified?.at ?? "" })).filter((x) => x.at).sort((a, b) => b.at.localeCompare(a.at) || a.p.title.localeCompare(b.p.title, "fr")).slice(0, 6);
+  expect(got.recent).toEqual(recent.map(({ p, at }) => ({ ...card(p), at })));
+  expect(got.news).toEqual(briefs(withIds(log.slice(0, 12)), 3));
+  expect(got.news.length).toBeGreaterThan(0);
+  expect(got.content).toEqual(d.content);
+  // the seed (what `searchSeed()` computed at export): counts, the 12 most frequent tags, the examples that give results
+  const n = (f: (p: (typeof pages)[number]) => boolean) => pages.filter(f).length;
+  const top = [...d.tags].sort((a, b) => b.ids.length - a.ids.length || a.tag.localeCompare(b.tag, "fr")).slice(0, 12).map((t) => ({ tag: t.tag, slug: t.slug, count: t.ids.length }));
+  const examples: { q: string; hint: Key }[] = [];
+  if (top[0]) examples.push({ q: `#${top[0].tag}`, hint: "seed.tag" });
+  if (n((p) => p.type === "Synthesis")) examples.push({ q: "type:synthesis", hint: "seed.syntheses" });
+  if (n((p) => p.status === "draft")) examples.push({ q: "status:draft", hint: "seed.drafts" });
+  if (d.features.review && n((p) => !p.verified)) examples.push({ q: "is:unverified", hint: "seed.unverified" });
+  if (n((p) => p.partial)) examples.push({ q: "is:partial", hint: "seed.partial" });
+  expect(got.seed).toEqual({ total: pages.length, nbTags: d.tags.length, types: TYPES.map((t) => ({ type: t.type, count: n((p) => p.type === t.type) })), tags: top, examples });
 });

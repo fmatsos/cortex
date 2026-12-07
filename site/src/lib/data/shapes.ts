@@ -1,7 +1,10 @@
 import type { Change } from "../changes.js";
 import type { MaintenanceData, PathData } from "../paths.js";
 import type { ReviewItem } from "../review-queue.js";
+import type { Key } from "../i18n/index.js";
 import type { LogEntryData } from "../types.js";
+import { withIds } from "../log-view.js";
+import { briefs } from "../news.js";
 import { logSearch } from "./log-search.js";
 
 // What the list routes read, from the body of the endpoint (the live one or the mirror: the same shape, the lists whole). One mapping for both sources.
@@ -16,3 +19,24 @@ export const reviewOf = (b: Body): { enabled: boolean; items: ReviewItem[] } => 
 export const maintenanceOf = (b: Body): MaintenanceData => ({ orphans: b.orphans.items, broken: b.broken.items, stale: b.stale.items, raw: b.raw, staleDays: b.staleDays, review: b.review });
 export const pathsOf = (b: Body): PathSummary[] => b.items.map((p: Body) => ({ slug: p.slug, title: p.title, goal: p.goal, steps: p.stepCount }));
 export const pathOf = (b: Body): PathData => b.path;
+
+/** The home's cards as the page reads them: `links` is the degree (the API's name for it). */
+type HomeCard = { id: string; type: string; title: string; description: string; tags: string[]; links: number };
+const homeCard = (c: Body): HomeCard => ({ id: c.id, type: c.type, title: c.title, description: c.description, tags: c.tags, links: c.degree });
+export type HomeData = ReturnType<typeof homeOf>;
+const NEWS = 3; // briefs on the home page
+export const HOME_LOG = 12; // entries read for them: a brief takes one, a merged add + ingest pair two, so NEWS briefs need at most 2 * NEWS
+/** `home` plus the latest entries of `log?limit=12`. */
+export const homeOf = (b: Body, recentLog: Body) => ({
+	day: b.day as number,
+	seed: b.seed as { total: number; nbTags: number; types: { type: string; count: number }[]; tags: TagCount[]; examples: { q: string; hint: Key }[] },
+	featured: b.featured.map(homeCard),
+	facts: b.facts as { id: string; title: string; description: string }[],
+	// identifiers before any grouping (same anchors as /log), then a source added and compiled the same day is one brief
+	news: briefs(withIds(logOf(recentLog)), NEWS),
+	content: b.content as string[],
+	recent: b.recent.map((c: Body) => ({ ...homeCard(c), at: c.at as string })),
+	people: b.people.map(homeCard),
+	hubs: b.hubs.map(homeCard),
+});
+

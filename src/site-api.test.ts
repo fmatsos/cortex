@@ -71,8 +71,9 @@ test("meta: the contract, the build, the counts of the model and the limits", ()
 test("home: the sections of the front page, bounded, from the pages' degrees", () => {
   const { status, body } = big.get("home"), data = big.model.data;
   expect(status).toBe(200);
-  expect(Object.keys(body)).toEqual(["build", "day", "seed", "featured", "facts", "hubs", "people", "recent"]);
+  expect(Object.keys(body)).toEqual(["build", "day", "content", "seed", "featured", "facts", "hubs", "people", "recent"]);
   expect(body.day).toBe(Math.floor(Date.parse(data.log[0]!.at) / 864e5));
+  expect(body.content).toEqual(big.get("meta").body.content);
   expect(body.seed).toMatchObject({ total: data.pages.length, nbTags: data.tags.length });
   expect(body.seed.types.map((t: any) => t.type)).toEqual(["Concept", "Entity", "Synthesis", "Source"]);
   expect(body.seed.tags).toHaveLength(12);

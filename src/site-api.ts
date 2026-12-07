@@ -189,6 +189,7 @@ function home(db: Database) {
   const recent = all(db, `SELECT ${CARD}, ${dated} AS at FROM pages WHERE from_notes = 1 AND ${dated} <> '' ORDER BY at DESC, seq LIMIT 6`);
   return {
     day,
+    content: JSON.parse(m.content ?? "[]"), // what the space holds: the home is drawn for it (the same as `meta.content`)
     seed: { total: Number(m.pages ?? 0), nbTags: Number(m.tags ?? 0), types: TYPES.map((type) => ({ type, count: types.get(type) ?? 0 })), tags: top, examples },
     featured: top4(by("type IN ('Synthesis', 'Concept') AND description <> ''", 30)),
     facts: by("type IN ('Concept', 'Entity') AND description <> ''", 60).map(({ id, title, description }) => ({ id, title, description })),

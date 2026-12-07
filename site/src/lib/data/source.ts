@@ -3,7 +3,7 @@ import type { MaintenanceData, PathData } from "#lib/paths.js";
 import type { ReviewItem } from "#lib/review-queue.js";
 import type { LogEntryData, PageData } from "#lib/types.js";
 import { httpSource } from "./http-source.js";
-import type { PathSummary, TagCount } from "./shapes.js";
+import type { HomeData, PathSummary, TagCount } from "./shapes.js";
 import { staticSource } from "./static-source.js";
 
 /** What the wiki route shows of one page: the page, and for each related page the titles of the sources it shares with this one. */
@@ -24,6 +24,8 @@ export interface SiteSource {
 	maintenance(f: Fetch): Promise<MaintenanceData>;
 	paths(f: Fetch): Promise<PathSummary[]>;
 	path(slug: string, f: Fetch): Promise<PathData | undefined>;
+	/** The home (`home` and the 12 latest `log` entries); its `seed` is also what the search route starts from. */
+	home(f: Fetch): Promise<HomeData>;
 }
 
 declare const __SITE_MODE__: "static" | "api" | undefined; // `cortex export --data static|api` (vite.config.ts); undefined outside a build

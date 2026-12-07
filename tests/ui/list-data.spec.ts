@@ -1,11 +1,14 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./helpers";
 
-// The list routes (tags, log, changes, review, maintenance, paths, a path) read their data through the SiteSource seam (site/src/lib/data/): in a static
+// The home, the search route and the list routes (tags, log, changes, review, maintenance, paths, a path) read their data through the SiteSource seam (site/src/lib/data/): in a static
 // export, the mirror of their endpoint, `/api/site/<name>.json`, saved at build time. A deep link replays the data inlined in the page (no request), a
 // client navigation fetches the mirror file (never a `__data.json`), and what is shown is the same either way. Like wiki-data.spec.ts for the pages.
 const SLUG = "learn-the-fixture";
 const ROUTES = [
+  // the home and the search route (its seed) read the same file: `home` and the 12 latest log entries
+  { path: "/", mirror: "/api/site/home.json", has: "type:synthesis", fixture: true },
+  { path: "/search/", mirror: "/api/site/home.json", has: "type:synthesis", fixture: true },
   { path: "/tags/", mirror: "/api/site/tags.json", has: "#alpha" },
   { path: "/log/", mirror: "/api/site/log.json", has: "bold", fixture: true },
   { path: "/changes/", mirror: "/api/site/changes.json", has: "Gamma entity", fixture: true },

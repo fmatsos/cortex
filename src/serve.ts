@@ -220,8 +220,8 @@ export function sameOrigin(h: Headers): boolean {
 export const inboxCommitMessage = (sources: string[]) =>
   `inbox: add sources from inbox${sources.length ? `\n\n${sources.map((s) => `- ${s}`).join("\n")}` : ""}`;
 
-/** The files of the static mirror of `/api/site` (written by a static build, site/src/routes/api/site/): the pages' and the lists'. Nothing else of the live API is ever a file. */
-const SITE_MIRROR = /^\/api\/site\/(?:(?:pages|paths)\/.+|tags|log|changes|review|maintenance|paths)\.json$/;
+/** The files of the static mirror of `/api/site` (written by a static build, site/src/routes/api/site/): the pages', the lists' and the home's. Nothing else of the live API is ever a file. */
+const SITE_MIRROR = /^\/api\/site\/(?:(?:pages|paths)\/.+|home|tags|log|changes|review|maintenance|paths)\.json$/;
 
 /** File of the export for a URL path: `x/` → x/index.html, `x` → x, x.html or x/index.html; never outside `dir`. */
 export function fileFor(dir: string, pathname: string): string | undefined {

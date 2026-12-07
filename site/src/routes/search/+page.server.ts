@@ -1,4 +1,4 @@
-import { searchSeed } from "#lib/server/search-seed.js";
-
-// The page is prerendered without a query (`?q=` is only read in the browser): we give it what it takes to start.
-export const load = () => ({ seed: searchSeed() });
+// No `load` here: the data comes from the universal load of +page.ts.
+declare const __SITE_MODE__: "static" | "api";
+// api mode: read from the live API, not prerendered (see wiki/[...path])
+export const prerender = __SITE_MODE__ !== "api";

@@ -1,6 +1,6 @@
 import { resolve } from "$app/paths";
 import { pageEndpoint, siteEndpoint } from "./page-query.js";
-import { changesOf, logOf, maintenanceOf, pathOf, pathsOf, reviewOf, tagsOf } from "./shapes.js";
+import { changesOf, homeOf, logOf, maintenanceOf, pathOf, pathsOf, reviewOf, tagsOf } from "./shapes.js";
 import type { Fetch, SiteSource } from "./source.js";
 
 /** The static mirror of the API: the very JSON of the live endpoints, saved by the `+server.ts` routes of `routes/api/site/` at build time (`.json` suffix, see there). */
@@ -26,5 +26,10 @@ export const staticSource: SiteSource = {
 	async path(slug, f) {
 		const found = await mirror(f, siteEndpoint(`paths/${slug}`));
 		return found && pathOf(found);
+	},
+	// `home.json` carries the 12 latest log entries too (a static host has no `log?limit=12`, see `mirrorJson`)
+	async home(f) {
+		const home = await whole(f, "home");
+		return homeOf(home, home.log);
 	},
 };

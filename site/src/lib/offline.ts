@@ -54,13 +54,13 @@ export function isMirrorPath(path: string): boolean {
 }
 
 /**
- * The mirror of the list endpoints (`api/site/{tags,log,changes,review,maintenance,paths}.json`, `api/site/paths/<slug>.json`): the data of the list
- * routes. Unlike the pages' (`isMirrorPath`) these belong to the base, with the routes that read them (`tags/`, `log/`, `paths/<slug>/` are base): precached
+ * The mirror of the list endpoints (`api/site/{home,tags,log,changes,review,maintenance,paths}.json`, `api/site/paths/<slug>.json`): the data of the list
+ * routes and of the home and search routes (`home`). Unlike the pages' (`isMirrorPath`) these belong to the base, with the routes that read them (`tags/`, `log/`, `paths/<slug>/`, `/` are base): precached
  * at install, so a client navigation to a list works offline whatever was visited.
  */
 export function isListMirrorPath(path: string): boolean {
 	const p = path.replace(/^\/+/, "");
-	return /^api\/site\/(?:tags|log|changes|review|maintenance|paths)\.json$/.test(p) || /^api\/site\/paths\/.+\.json$/.test(p);
+	return /^api\/site\/(?:home|tags|log|changes|review|maintenance|paths)\.json$/.test(p) || /^api\/site\/paths\/.+\.json$/.test(p);
 }
 
 /**
