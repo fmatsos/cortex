@@ -54,13 +54,23 @@ export function isMirrorPath(path: string): boolean {
 }
 
 /**
+ * The mirror of the list endpoints (`api/site/{tags,log,changes,review,maintenance,paths}.json`, `api/site/paths/<slug>.json`): the data of the list
+ * routes. Unlike the pages' (`isMirrorPath`) these belong to the base, with the routes that read them (`tags/`, `log/`, `paths/<slug>/` are base): precached
+ * at install, so a client navigation to a list works offline whatever was visited.
+ */
+export function isListMirrorPath(path: string): boolean {
+	const p = path.replace(/^\/+/, "");
+	return /^api\/site\/(?:tags|log|changes|review|maintenance|paths)\.json$/.test(p) || /^api\/site\/paths\/.+\.json$/.test(p);
+}
+
+/**
  * The server's API (`/api/…`: accounts, assistant, review, the live `/api/site`) under this scope: never cached nor answered by the service worker, or a
  * signed-out visitor would still read the previous user's `/api/me`, and the sign-in redirections would meet the offline page. The static mirror
- * (`isMirrorPath`) is a file of the site, not the API: it is cached like the page it belongs to.
+ * (`isMirrorPath`, `isListMirrorPath`) is a file of the site, not the API: it is cached like the page it belongs to.
  */
 export function isApiPath(href: string, scope: string): boolean {
 	const base = new URL(scope).pathname.replace(/\/?$/, "/"), path = new URL(href).pathname;
-	return path.startsWith(`${base}api/`) && !isMirrorPath(path.slice(base.length));
+	return path.startsWith(`${base}api/`) && !isMirrorPath(path.slice(base.length)) && !isListMirrorPath(path.slice(base.length));
 }
 
 /** Statuses for which a local copy is better than the response: temporary outages. 404 and 410 are real absences: never masked. */

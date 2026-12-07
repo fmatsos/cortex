@@ -21,6 +21,9 @@ writeFileSync(out + "/index.html", "site");
 if (process.env.MIRROR_BODY) {
   mkdirSync(out + "/api/site/pages/concepts", { recursive: true });
   writeFileSync(out + "/api/site/pages/concepts/alpha.json", process.env.MIRROR_BODY);
+  for (const f of ["tags", "meta"]) writeFileSync(out + "/api/site/" + f + ".json", process.env.MIRROR_BODY); // a list file is a mirror; meta.json is not
+  mkdirSync(out + "/api/site/paths", { recursive: true });
+  writeFileSync(out + "/api/site/paths/tour.json", process.env.MIRROR_BODY);
 }
 const source = process.env.SITE_DB_SOURCE;
 if (source) {
@@ -265,7 +268,7 @@ test("a private space: 404 to an anonymous visitor, 200 to a member with a cooki
   expect((await get("/s/mine/api/site/meta", { ...ada.bearer, origin: "capacitor://localhost" })).headers.get("access-control-allow-origin")).toBe("capacitor://localhost");
 });
 
-test("the static mirror of a page (`api/site/pages/<id>.json`, a file of the build) is served as the file, ahead of the live route; the live endpoints are untouched", async () => {
+test("the static mirror of a page (`api/site/pages/<id>.json` and the list files, files of the build) are served as the file, ahead of the live route; the live endpoints are untouched", async () => {
   process.env.MIRROR_BODY = '{"mirror":"alpha"}';
   const root = mkdtempSync(join(tmpdir(), "cortex-siteapi-mirror-"));
   writeFileSync(join(root, "cortex.json"), "{}");
@@ -280,7 +283,10 @@ test("the static mirror of a page (`api/site/pages/<id>.json`, a file of the bui
   expect(live.headers.get("etag")).toBe(etagOf(sourceBuild));
   const none = await get("/api/site/pages/concepts/beta.json"); // not a file of the build: the live handler (no page has that id)
   expect([none.status, (await none.json()).code]).toEqual([404, "page_not_found"]);
-  expect((await get("/api/site/meta.json")).status).toBe(404); // only pages/ is a mirror
+  expect((await get("/api/site/meta.json")).status).toBe(404); // not a mirror even where a file is: the list of mirror files is closed
+  for (const p of ["/api/site/tags.json", "/api/site/paths/tour.json"]) expect([p, (await get(p)).status, await (await get(p)).json()]).toEqual([p, 200, { mirror: "alpha" }]);
+  expect((await get("/api/site/tags")).status).toBe(200); // the live list, from site.db
+  expect((await get("/api/site/log.json")).status).toBe(404); // no file: the live handler has no such endpoint
   expect((await get("/api/site/pages/..%2F..%2Fcortex.json")).status).toBe(404); // never a file outside the build
 });
 

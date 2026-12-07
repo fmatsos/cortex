@@ -127,14 +127,14 @@ test("offline: the mirror files are not precached, are kept with the pages as th
   await page.evaluate(() => navigator.serviceWorker.ready); // installed: its base is complete
   const base = await cached();
   expect(base.some((p) => p.startsWith("/_app/immutable/"))).toBe(true);
-  expect(base.filter((p) => p.startsWith("/api/") || p.startsWith("/wiki/"))).toEqual([]); // no page and no page data at install, whatever the wiki's size
+  expect(base.filter((p) => p.startsWith("/api/site/pages/") || p.startsWith("/wiki/"))).toEqual([]); // no page and no page data at install (the lists' mirror files are base: list-data.spec.ts), whatever the wiki's size
 
   await page.goto("/wiki/concepts/alpha/");
   await goTo(page, "/wiki/concepts/beta/");
   await expect(h1(page)).toHaveText("Beta concept");
   await goTo(page, "/wiki/concepts/alpha/");
   await expect(h1(page)).toHaveText("Alpha concept");
-  await expect.poll(async () => (await cached()).filter((p) => p.startsWith("/api/")).sort()).toEqual(["/api/site/pages/concepts/alpha.json", "/api/site/pages/concepts/beta.json"]);
+  await expect.poll(async () => (await cached()).filter((p) => p.startsWith("/api/site/pages/")).sort()).toEqual(["/api/site/pages/concepts/alpha.json", "/api/site/pages/concepts/beta.json"]);
 
   await context.setOffline(true);
   await goTo(page, "/wiki/concepts/beta/");

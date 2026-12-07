@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-	cacheKey, cacheNames, cachePrefix, estimateBytes, formatBytes, isApiPath, isMirrorPath, isTemporaryFailure, isContentPath, obsoleteCaches,
+	cacheKey, cacheNames, cachePrefix, estimateBytes, formatBytes, isApiPath, isListMirrorPath, isMirrorPath, isTemporaryFailure, isContentPath, obsoleteCaches,
 	offlineFallbackHtml, oldestToEvict, percent, pool, staleImmutable, withTimeout, AVG_WIKI_FILE_BYTES,
 	diffManifests, manifestKey, manifestPath, parseManifest,
 } from "../site/src/lib/offline";
@@ -53,17 +53,23 @@ test("the live /api/site is the API (never cached), its static mirror is a file 
 		expect(isApiPath(`${u}?x=1`, scope)).toBe(false);
 	}
 	// the live endpoints: no `.json`, or not under pages/
-	for (const u of [`${ROOT}api/site/pages/concepts/a`, `${ROOT}api/site/pages?ids=a,b`, `${ROOT}api/site/tags`, `${ROOT}api/site/meta`, `${ROOT}api/site/pages/concepts/a?include=md`, `${SUB}api/site/pages/concepts/a`, `${ROOT}api/me`, `${ROOT}api/site/tags.json`]) expect(isApiPath(u, u.startsWith(SUB) ? SUB : ROOT)).toBe(true);
+	for (const u of [`${ROOT}api/site/pages/concepts/a`, `${ROOT}api/site/pages?ids=a,b`, `${ROOT}api/site/tags`, `${ROOT}api/site/meta`, `${ROOT}api/site/pages/concepts/a?include=md`, `${SUB}api/site/pages/concepts/a`, `${ROOT}api/me`]) expect(isApiPath(u, u.startsWith(SUB) ? SUB : ROOT)).toBe(true);
+	for (const u of [`${ROOT}api/site/tags.json`, `${ROOT}api/site/paths/tour.json`, `${SUB}api/site/log.json`]) expect(isApiPath(u, u.startsWith(SUB) ? SUB : ROOT)).toBe(false); // the list mirror too
 	expect(isMirrorPath("api/site/pages/concepts/a.json")).toBe(true);
 	expect(isMirrorPath("/api/site/pages/a/b/c.json")).toBe(true);
-	for (const p of ["api/site/pages/concepts/a", "api/site/tags.json", "api/me", "wiki/api/site/pages/a.json", "wiki/concepts/a/"]) expect(isMirrorPath(p)).toBe(false);
+	for (const p of ["api/site/pages/concepts/a", "api/me", "wiki/api/site/pages/a.json", "wiki/concepts/a/"]) expect(isMirrorPath(p)).toBe(false);
 });
 
 test("pages du wiki et socle", () => {
 	expect(isContentPath("wiki/concepts/a/")).toBe(true);
 	expect(isContentPath("/api/site/pages/concepts/a.json")).toBe(true); // the data of a page: kept with it, on demand, never precached
 	expect(isContentPath("api/site/pages/concepts/a")).toBe(false);
-	expect(isContentPath("api/site/tags.json")).toBe(false);
+	// the mirror of the lists is base: precached with the list routes it serves
+	for (const p of ["api/site/tags.json", "api/site/log.json", "api/site/changes.json", "api/site/review.json", "api/site/maintenance.json", "api/site/paths.json", "/api/site/paths/tour.json"]) {
+		expect(isListMirrorPath(p), p).toBe(true);
+		expect(isContentPath(p), p).toBe(false);
+	}
+	for (const p of ["api/site/tags", "api/site/meta.json", "api/site/pages/a.json", "api/site/tags.json/x", "api/me", "wiki/api/site/tags.json", "tags/"]) expect(isListMirrorPath(p), p).toBe(false);
 	for (const p of ["", "tags/", "tags/__data.json", "log/", "search/", "search-index.json", "graph.json", "_app/immutable/x.js", "wikis/x/"]) expect(isContentPath(p)).toBe(false);
 });
 

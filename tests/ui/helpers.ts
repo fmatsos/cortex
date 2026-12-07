@@ -19,7 +19,7 @@ export const test = base.extend<{ errors: string[] }>({
   }, { auto: true }],
 });
 
-/** A file of the static mirror of the page API (`/api/site/pages/<id>.json`): data of the site itself that lives under `/api/`. A mock of the server's API must leave it to the static server (`route.fallback()`). */
-export const mirrorFile = (url: string) => /^(\/s\/[a-z0-9-]+)?\/api\/site\/pages\/.+\.json$/.test(new URL(url).pathname);
+/** A file of the static mirror of the API (`/api/site/pages/<id>.json`, `/api/site/tags.json`, ...): data of the site itself that lives under `/api/`. A mock of the server's API must leave it to the static server (`route.fallback()`). */
+export const mirrorFile = (url: string) => /^(\/s\/[a-z0-9-]+)?\/api\/site\/.+\.json$/.test(new URL(url).pathname);
 
 export { expect };

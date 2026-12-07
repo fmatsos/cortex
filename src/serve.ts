@@ -220,6 +220,9 @@ export function sameOrigin(h: Headers): boolean {
 export const inboxCommitMessage = (sources: string[]) =>
   `inbox: add sources from inbox${sources.length ? `\n\n${sources.map((s) => `- ${s}`).join("\n")}` : ""}`;
 
+/** The files of the static mirror of `/api/site` (written by a static build, site/src/routes/api/site/): the pages' and the lists'. Nothing else of the live API is ever a file. */
+const SITE_MIRROR = /^\/api\/site\/(?:(?:pages|paths)\/.+|tags|log|changes|review|maintenance|paths)\.json$/;
+
 /** File of the export for a URL path: `x/` → x/index.html, `x` → x, x.html or x/index.html; never outside `dir`. */
 export function fileFor(dir: string, pathname: string): string | undefined {
   let p: string;
@@ -543,9 +546,9 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
         }
       }
       if (url.pathname === "/api/site" || url.pathname.startsWith("/api/site/")) {
-        // the static mirror of the page API (`api/site/pages/<id>.json`, written by a static build) is a file of the site: it goes on to the files below, not to the live
-        // route (which would look for a page whose id ends in `.json`). Only that folder; nothing else of the live API is ever a file. The access check already ran (the space's visibility).
-        const mirror = url.pathname.startsWith("/api/site/pages/") && url.pathname.endsWith(".json") && current && fileFor(current, url.pathname);
+        // the static mirror of the API (`api/site/pages/<id>.json` and the list files, written by a static build) is a file of the site: it goes on to the files below, not to the live
+        // route (which would look for a page whose id ends in `.json`). Only those (`SITE_MIRROR`); nothing else of the live API is ever a file. The access check already ran (the space's visibility).
+        const mirror = SITE_MIRROR.test(url.pathname) && current && fileFor(current, url.pathname);
         if (!mirror) return siteApiRoute(req, url, siteDb, say); // GET and HEAD only
       }
       if (url.pathname === "/api/markdown") {
