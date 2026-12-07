@@ -40,3 +40,9 @@ export const homeOf = (b: Body, recentLog: Body) => ({
 	hubs: b.hubs.map(homeCard),
 });
 
+/** What the journey export reads of a page: its card and its Markdown. */
+export type PageText = { id: string; title: string; type: string; description: string; md: string };
+export const pageText = (p: Body): PageText | undefined => typeof p.md === "string" ? { id: p.id, title: p.title, type: p.type, description: p.description, md: p.md } : undefined;
+
+/** `missing`: not in the wiki; `failed`: could not be read (the network). */
+export type PagesResult = { found: PageText[]; missing: string[]; failed: string[] };

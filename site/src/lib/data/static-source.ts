@@ -1,6 +1,7 @@
 import { resolve } from "$app/paths";
 import { pageEndpoint, siteEndpoint } from "./page-query.js";
-import { changesOf, homeOf, logOf, maintenanceOf, pathOf, pathsOf, reviewOf, tagsOf } from "./shapes.js";
+import { changesOf, homeOf, logOf, maintenanceOf, pageText, pathOf, pathsOf, reviewOf, tagsOf } from "./shapes.js";
+import type { PagesResult } from "./shapes.js";
 import type { Fetch, SiteSource } from "./source.js";
 
 /** The static mirror of the API: the very JSON of the live endpoints, saved by the `+server.ts` routes of `routes/api/site/` at build time (`.json` suffix, see there). */
@@ -31,5 +32,18 @@ export const staticSource: SiteSource = {
 	async home(f) {
 		const home = await whole(f, "home");
 		return homeOf(home, home.log);
+	},
+	// No live `pages?ids=` in a static export: the mirror file of each page (the same `pages/<id>.json` the wiki route reads, `md` included), a few at a time.
+	async pages(ids, f) {
+		const out: PagesResult = { found: [], missing: [], failed: [] }, all = [...new Set(ids)];
+		for (let i = 0; i < all.length; i += 6) {
+			await Promise.all(all.slice(i, i + 6).map(async (id) => {
+				try {
+					const found = await mirror(f, pageEndpoint(id)), p = found && pageText(found.page);
+					if (!found) out.missing.push(id); else if (p) out.found.push(p); else out.failed.push(id);
+				} catch { out.failed.push(id); }
+			}));
+		}
+		return out;
 	},
 };

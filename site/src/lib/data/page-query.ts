@@ -1,3 +1,5 @@
+import { pageText, type PagesResult } from "./shapes.js";
+
 /** Parts of a page that the wiki route reads: all of them, `md` included (Copy the Markdown, journey export). About 8 KB more per page than the default of `pages/<id>`. */
 export const PAGE_INCLUDE = "html,md,toc,notes,sources,backlinks,related";
 /**
@@ -57,4 +59,25 @@ export async function drainMaintenance(get: Get): Promise<Record<string, any>> {
 		body[list] = { ...first, items: [...first.items, ...rest.items], next: null };
 	}
 	return body;
+}
+
+const WITH_BODY = 20; // `pages?ids=` with `include=md`: at most 20 ids (SITE_LIMITS.ids.withBody of src/site-api.ts)
+
+/**
+ * The Markdown of pages through `pages?ids=&include=md`, 20 ids per request. An id the API names in `missing` is not in the wiki; one whose request failed
+ * (the network, a status) or that is in neither list could not be read. The ids are joined by commas, as the API reads them: an id with a comma is cut in two.
+ */
+export async function pagesText(get: Get, ids: readonly string[]): Promise<PagesResult> {
+	const out: PagesResult = { found: [], missing: [], failed: [] }, all = [...new Set(ids)];
+	for (let i = 0; i < all.length; i += WITH_BODY) {
+		const chunk = all.slice(i, i + WITH_BODY);
+		const answer = await get(`pages?ids=${chunk.map(encodeURIComponent).join(",")}&include=md`).catch(() => undefined);
+		if (answer?.status !== 200) { out.failed.push(...chunk); continue; }
+		const items = new Map((answer.body.items as { id: string }[]).map((p) => [p.id, pageText(p)])), gone = new Set(answer.body.missing as string[]);
+		for (const id of chunk) {
+			const p = items.get(id);
+			if (p) out.found.push(p); else if (!items.has(id) && gone.has(id)) out.missing.push(id); else out.failed.push(id);
+		}
+	}
+	return out;
 }

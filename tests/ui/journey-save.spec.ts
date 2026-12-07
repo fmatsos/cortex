@@ -157,6 +157,30 @@ test.describe("export", () => {
     await expect(message(page)).toContainText("Voyage exporté.");
   });
 
+  test("each page is read from its mirror file (one request, no __data.json); a page the wiki does not have is left out, one that cannot be read stays partial", async ({ page }) => {
+    const seen: string[] = [];
+    page.on("request", (r) => { const p = new URL(r.url()).pathname; if (/^\/api\/site\/pages\//.test(p) || p.endsWith("__data.json")) seen.push(p); });
+    await open(page, newMock({ me: null, providers: null }), [ALPHA, BETA, ALPHA]);
+    const [dl] = await Promise.all([page.waitForEvent("download"), button(page, EXPORT).click()]);
+    expect(await read(dl)).toContain("zebracorn"); // the content of step 2
+    await expect(message(page)).toContainText("Journey exported.");
+    expect(seen.sort()).toEqual([`/api/site/pages/${ALPHA}.json`, `/api/site/pages/${BETA}.json`]); // a page walked twice is read once
+
+    // Beta cannot be read (the network): its card stays, without the content, and the export says so
+    await page.route(`**/api/site/pages/${BETA}.json`, (route) => route.abort());
+    const [partial] = await Promise.all([page.waitForEvent("download"), button(page, EXPORT).click()]);
+    const md = await read(partial);
+    expect(md).toContain("## Step 2: Beta concept");
+    expect(md).not.toContain("zebracorn");
+    expect(md).toContain("A nested section."); // Alpha, whole
+    await expect(message(page)).toContainText("the content of some pages could not be loaded");
+
+    // a page the graph knows but the wiki does not have (404): the card of the graph stays, as partial too; an id the graph does not know is left out
+    await page.route(`**/api/site/pages/${ALPHA}.json`, (route) => route.fulfill({ status: 404, body: "{}" }));
+    const [gone] = await Promise.all([page.waitForEvent("download"), button(page, EXPORT).click()]);
+    expect(await read(gone)).not.toContain("A nested section.");
+  });
+
   test("the journey is exported whatever the filters on screen hide", async ({ page }) => {
     await open(page, newMock({ me: null, providers: null }), [ALPHA, BETA]);
     await page.getByRole("button", { name: /^Concepts/ }).first().click(); // hides the concepts

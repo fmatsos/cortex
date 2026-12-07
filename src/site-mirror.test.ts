@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs
 import { join } from "node:path";
 import { sharedSources } from "../site/src/lib/article";
 import { changesOf } from "../site/src/lib/changes";
-import { drain, drainMaintenance, pageEndpoint, PAGE_INCLUDE, siteEndpoint, WHOLE, type Get } from "../site/src/lib/data/page-query";
+import { drain, drainMaintenance, pageEndpoint, PAGE_INCLUDE, pagesText, siteEndpoint, WHOLE, type Get } from "../site/src/lib/data/page-query";
 import { HOME_LOG, homeOf, logOf, maintenanceOf, pathsOf, reviewOf, tagsOf } from "../site/src/lib/data/shapes";
 import type { Key } from "../site/src/lib/i18n/index";
 import { briefs } from "../site/src/lib/news";
@@ -212,4 +212,25 @@ test("the home and the search seed read from the mirror what the server loads ga
   if (d.features.review && n((p) => !p.verified)) examples.push({ q: "is:unverified", hint: "seed.unverified" });
   if (n((p) => p.partial)) examples.push({ q: "is:partial", hint: "seed.partial" });
   expect(got.seed).toEqual({ total: pages.length, nbTags: d.tags.length, types: TYPES.map((t) => ({ type: t.type, count: n((p) => p.type === t.type) })), tags: top, examples });
+});
+
+test("the journey export reads the Markdown of pages by `pages?ids=&include=md`, 20 ids a request, and tells a missing page from an unreadable one", async () => {
+  const reader = siteDbReader(join(root, ".cortex/site.db")), live = liveGet(reader), asked: string[] = [];
+  const get: Get = async (p) => { asked.push(p); return p.includes("alpha") && p.includes("boom") ? { status: 503, body: {} } : live(p); };
+  const pages = data().pages, ids = pages.map((p) => p.id);
+  const many = [...ids, ...Array.from({ length: 45 }, (_, i) => `concepts/absent-${i}`)];
+  const r = await pagesText(get, many);
+  expect(r.found.map((p) => p.id).sort()).toEqual([...ids].sort());
+  for (const p of r.found) expect(p.md, p.id).toBe(pages.find((x) => x.id === p.id)!.md); // the Markdown of data.json, whole
+  expect(r.missing.sort()).toEqual(many.slice(ids.length).sort());
+  expect(r.failed).toEqual([]);
+  expect(asked).toHaveLength(Math.ceil(many.length / 20));
+  expect(asked.every((p) => p.startsWith("pages?ids=") && p.endsWith("&include=md") && p.split("&")[0]!.split(",").length <= 20)).toBe(true);
+  // a request that fails leaves its ids unread (partial), whatever they are
+  const down = await pagesText(async () => ({ status: 503, body: {} }), ["concepts/alpha", "concepts/absent"]);
+  expect(down).toEqual({ found: [], missing: [], failed: ["concepts/alpha", "concepts/absent"] });
+  const throws = await pagesText(async () => { throw new Error("network"); }, ["concepts/alpha"]);
+  expect(throws.failed).toEqual(["concepts/alpha"]);
+  expect(await pagesText(get, ["concepts/alpha", "concepts/alpha"])).toMatchObject({ found: [{ id: "concepts/alpha" }] }); // an id once
+  reader.close();
 });

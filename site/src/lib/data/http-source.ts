@@ -1,7 +1,7 @@
 import { apiHeaders } from "#lib/app-auth.js";
 import { apiCredentials } from "#lib/server-url.js";
 import { spaceApi } from "#lib/space.js";
-import { PAGE_INCLUDE, drain, drainMaintenance, pageEndpoint, siteEndpoint, WHOLE, type Get } from "./page-query.js";
+import { PAGE_INCLUDE, drain, pagesText, drainMaintenance, pageEndpoint, siteEndpoint, WHOLE, type Get } from "./page-query.js";
 import { changesOf, HOME_LOG, homeOf, logOf, maintenanceOf, pathOf, pathsOf, reviewOf, tagsOf } from "./shapes.js";
 import type { Fetch, SiteSource } from "./source.js";
 
@@ -36,4 +36,5 @@ export const httpSource: SiteSource = {
 		for (const [name, a] of [["home", home], ["log", log]] as const) if (a.status !== 200) throw new Error(`site api ${name} ${a.status}`);
 		return homeOf(home.body, log.body);
 	},
+	pages: (ids, f) => pagesText(getter(f), ids),
 };
