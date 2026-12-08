@@ -20,6 +20,7 @@ type Range = { default: number; max: number };
 export const SITE_LIMITS = {
   pages: { default: 50, max: 200 }, ids: { max: 200, withBody: 20 }, revs: { default: 1000, max: 5000 }, tags: { default: 500, max: 1000 },
   log: { default: 50, max: 200 }, changes: { default: 100, max: 300 }, review: { default: 100, max: 500 }, maintenance: { default: 50, max: 200 },
+  neighbourhood: { default: 150, max: 500 }, area: { default: 500, max: 2000 }, nodes: { max: 200 }, overview: { communities: 300, hubs: 200 },
 } as const;
 
 /** What a request is answered with when it is wrong: `{ error, code, build }` (plus `extra`). */
@@ -316,6 +317,109 @@ function review(db: Database, sp: URLSearchParams, ctx: SiteApiCtx) {
   return { enabled, items, next: next(rows, limit, (r) => [r.review_seq], ctx), total: one(db, "SELECT count(*) AS n FROM pages WHERE review_seq IS NOT NULL")!.n };
 }
 
+// ---- graph --------------------------------------------------------------------------------------------------------------
+
+/** Node = `{id, title, type, degree, x, y, community}`, plus `description` and `tags` with `include=description,tags`. */
+const NODE = "SELECT g.id, p.title, p.type, p.description, g.degree, g.x, g.y, g.community FROM graph_nodes g JOIN pages p ON p.id = g.id";
+/** The tie rule of every cut: higher degree first, then the smaller id (binary order). */
+const TOP = "ORDER BY g.degree DESC, g.id";
+function graphInclude(sp: URLSearchParams): Set<string> {
+  const parts = listOf(sp.get("include") ?? ""), unknown = parts.find((p) => p !== "description" && p !== "tags");
+  if (unknown) throw bad(`include: description, tags (not "${unknown}")`);
+  return new Set(parts);
+}
+function nodesOf(db: Database, rows: Row[], include: Set<string>) {
+  const t = include.has("tags") ? tagsOf(db, rows.map((r) => r.id)) : undefined;
+  return rows.map((r) => ({
+    id: r.id, title: r.title, type: r.type, degree: r.degree, x: r.x, y: r.y, community: r.community,
+    ...(include.has("description") && { description: r.description }), ...(t && { tags: t.get(r.id) ?? [] }),
+  }));
+}
+const nodeRows = (db: Database, ids: string[]) => (ids.length ? all(db, `${NODE} WHERE g.id IN (${marks(ids.length)})`, ...ids) : []);
+/** Links among `ids` as graph.json has them: a reciprocal pair once, `mutual: true`, from the smaller id to the larger; the rest as they are. */
+function linksAmong(db: Database, ids: string[]) {
+  if (!ids.length) return [];
+  const rows = all(db, `SELECT src, dst FROM links WHERE src IN (${marks(ids.length)}) AND dst IN (${marks(ids.length)})`, ...ids, ...ids);
+  const has = new Set(rows.map((r) => `${r.src}\t${r.dst}`)), out: { source: string; target: string; mutual?: true }[] = [];
+  for (const { src, dst } of rows) {
+    if (!has.has(`${dst}\t${src}`)) out.push({ source: src, target: dst });
+    else if (src < dst) out.push({ source: src, target: dst, mutual: true });
+  }
+  return out.sort((a, b) => (a.source < b.source ? -1 : a.source > b.source ? 1 : a.target < b.target ? -1 : a.target > b.target ? 1 : 0));
+}
+const cellsOf = (db: Database, ids: string[]) => (ids.length
+  ? all(db, `SELECT page_id, continent, points FROM cells WHERE page_id IN (${marks(ids.length)}) ORDER BY page_id`, ...ids).map((r) => ({ id: r.page_id, continent: r.continent, points: json(r.points) }))
+  : []);
+
+/** The bounding box of the nodes, `{x0, y0, x1, y1}` (inclusive, as `area` reads it): one `area` over it covers every node. */
+const frameOf = (db: Database) => {
+  const r = one(db, "SELECT min(x) AS x0, min(y) AS y0, max(x) AS x1, max(y) AS y1 FROM graph_nodes")!;
+  return { x0: r.x0 ?? 0, y0: r.y0 ?? 0, x1: r.x1 ?? 0, y1: r.y1 ?? 0 };
+};
+
+function graphOverview(db: Database, sp: URLSearchParams) {
+  const include = graphInclude(sp), { communities: nc, hubs: nh } = SITE_LIMITS.overview;
+  const continents = all(db, "SELECT id, label, size, x, y, w, h, borders FROM continents ORDER BY id").map(({ borders, ...c }) => ({ ...c, borders: json(borders) }));
+  const total = one(db, "SELECT count(*) AS n FROM communities")!.n as number;
+  const communities = all(db, `SELECT id, label, size, representatives, x, y, continent, color FROM communities ORDER BY size DESC, id LIMIT ${nc}`).map(({ representatives, ...c }) => ({ ...c, representatives: json(representatives) }));
+  const rest = total > nc ? one(db, `SELECT count(*) AS n, coalesce(sum(size), 0) AS pages FROM (SELECT size FROM communities ORDER BY size DESC, id LIMIT -1 OFFSET ${nc})`)! : { n: 0, pages: 0 };
+  const rows = all(db, `${NODE} ${TOP} LIMIT ${nh}`);
+  return {
+    frame: frameOf(db), continents, communities, misc: { communities: rest.n, pages: rest.pages },
+    hubs: { nodes: nodesOf(db, rows, include), links: linksAmong(db, rows.map((r) => r.id)) },
+  };
+}
+
+function graphNeighbourhood(db: Database, sp: URLSearchParams) {
+  const id = sp.get("id");
+  if (!id) throw bad("id: a page id");
+  const limit = limitOf(sp, SITE_LIMITS.neighbourhood), depth = Number(oneOf(sp, "depth", ["1", "2"], "1")), include = graphInclude(sp);
+  if (!one(db, "SELECT 1 AS x FROM graph_nodes WHERE id = ?", id)) throw missing("page_not_found", `no page ${id}`);
+  const seen = new Set([id]);
+  let frontier = [id];
+  for (let d = 0; d < depth && frontier.length; d++) {
+    const found: string[] = [];
+    for (let i = 0; i < frontier.length; i += 400) {
+      const part = frontier.slice(i, i + 400), m = marks(part.length);
+      for (const r of all(db, `SELECT dst AS n FROM links WHERE src IN (${m}) UNION SELECT src FROM links WHERE dst IN (${m})`, ...part, ...part)) if (!seen.has(r.n)) { seen.add(r.n); found.push(r.n); }
+    }
+    frontier = found;
+  }
+  // the centre always stays; the others are cut by degree (the tie rule), across both depths
+  const others = [...seen].filter((n) => n !== id), keep = [id];
+  if (others.length <= limit - 1) keep.push(...others);
+  else keep.push(...all(db, `${NODE} WHERE g.id IN (${marks(others.length)}) ${TOP} LIMIT ${limit - 1}`, ...others).map((r) => r.id as string));
+  const byId = new Map(nodeRows(db, keep).map((r) => [r.id as string, r]));
+  return { nodes: nodesOf(db, keep.map((k) => byId.get(k)!), include), links: linksAmong(db, keep), truncated: others.length > limit - 1 };
+}
+
+function graphArea(db: Database, sp: URLSearchParams) {
+  const coord = (name: string) => {
+    const v = sp.get(name);
+    if (v === null || v.trim() === "" || !Number.isFinite(Number(v))) throw bad(`${name}: a number`);
+    return Number(v);
+  };
+  const [x0, y0, x1, y1] = ["x0", "y0", "x1", "y1"].map(coord) as [number, number, number, number];
+  if (x0 > x1 || y0 > y1) throw bad("x0, y0 must not exceed x1, y1");
+  const limit = limitOf(sp, SITE_LIMITS.area), include = graphInclude(sp), cell = Number(metaOf(db).graph_cell);
+  // the grid index finds the cells, the exact rectangle filters, and the cut is made on the whole rectangle (the index orders by degree within a cell only)
+  const rows = all(
+    db, `${NODE} WHERE g.gx BETWEEN ? AND ? AND g.gy BETWEEN ? AND ? AND g.x >= ? AND g.x <= ? AND g.y >= ? AND g.y <= ? ${TOP} LIMIT ${limit + 1}`,
+    Math.floor(x0 / cell), Math.floor(x1 / cell), Math.floor(y0 / cell), Math.floor(y1 / cell), x0, x1, y0, y1,
+  );
+  const shown = rows.slice(0, limit), ids = shown.map((r) => r.id as string);
+  return { nodes: nodesOf(db, shown, include), links: linksAmong(db, ids), cells: cellsOf(db, ids), truncated: rows.length > limit };
+}
+
+function graphNodes(db: Database, sp: URLSearchParams) {
+  const v = sp.get("ids");
+  if (v === null) throw bad("ids: page ids, comma separated");
+  const wanted = listOf(v), include = graphInclude(sp), max = SITE_LIMITS.nodes.max;
+  if (wanted.length > max) throw bad(`ids: ${max} at most`);
+  const byId = new Map(nodeRows(db, wanted).map((r) => [r.id as string, r])), found = wanted.filter((i) => byId.has(i));
+  return { nodes: nodesOf(db, found.map((i) => byId.get(i)!), include), cells: cellsOf(db, found), missing: wanted.filter((i) => !byId.has(i)) };
+}
+
 const pathRows = (db: Database): PathData[] => all(db, "SELECT slug, title, goal, intro, steps FROM paths ORDER BY seq").map((r) => ({ slug: r.slug, title: r.title, goal: r.goal, intro: r.intro, steps: json(r.steps) }));
 
 /** The kinds of upkeep list: the URL says `orphans`, the table `orphan`. */
@@ -352,6 +456,15 @@ export function siteApi(db: Database, url: URL, ctx: SiteApiCtx): SiteApiResult 
     const [head = "", ...rest] = (at[1] ?? "").split("/"), tail = rest.join("/"), sp = url.searchParams;
     let id: string;
     try { id = decodeURIComponent(tail); } catch { throw bad("the path is not valid UTF-8 percent-encoding"); }
+    if (head === "graph") {
+      switch (tail) {
+        case "overview": return ok(graphOverview(db, sp));
+        case "neighbourhood": return ok(graphNeighbourhood(db, sp));
+        case "area": return ok(graphArea(db, sp));
+        case "nodes": return ok(graphNodes(db, sp));
+        default: throw missing("not_found", `no such endpoint: graph/${tail}`);
+      }
+    }
     if (tail && !["pages", "paths", "maintenance"].includes(head)) throw missing("not_found", `no such endpoint: ${head}/${tail}`); // only these three have a sub-path
     switch (head) {
       case "meta": return ok(meta(db));

@@ -99,7 +99,7 @@ test("a single-space instance serves /api/site at the root: JSON, the build, ETa
 test("If-None-Match: 304 before any query, for the ETag of the build only (the same for every URL)", async () => {
   const { get } = await start(single());
   const etag = (await get("/api/site/meta")).headers.get("etag")!;
-  for (const path of ["/api/site/meta", "/api/site/pages?sort=degree&limit=5", "/api/site/pages/concepts/alpha", "/api/site/home"]) {
+  for (const path of ["/api/site/meta", "/api/site/pages?sort=degree&limit=5", "/api/site/pages/concepts/alpha", "/api/site/home", "/api/site/graph/overview", "/api/site/graph/area?x0=0&y0=0&x1=1&y1=1"]) {
     const r = await get(path, { "if-none-match": etag });
     expect([path, r.status, await r.text(), r.headers.get("etag"), r.headers.get("cache-control")]).toEqual([path, 304, "", etag, "private, no-cache"]);
   }

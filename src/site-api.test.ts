@@ -10,7 +10,10 @@ import { buildSiteData } from "./export";
 import { SITE_LIMITS, siteApi } from "./site-api";
 import { collator } from "./text";
 import { AT, bigWiki, fixtureWiki, siteDbOf } from "./site-api-wiki";
-import { openSiteDb } from "./site-db";
+import { openSiteDb, publishSiteDb, writeSiteDb } from "./site-db";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import type { GraphData } from "../site/src/lib/types";
 
 // The read API over site.db, handler level (no HTTP: src/serve-site-api.test.ts): the shapes, the limits, the keyset paging, the errors.
 // Two databases: the UI fixture (plus a verified page, a broken link, an orphan and two tags that share a slug) and a generated wiki of 300 pages made to give paging trouble.
@@ -357,11 +360,11 @@ test("maintenance: upkeep scalars, counts and the first of each list; the rest a
   expect(bytes(big.get("maintenance").body)).toBeLessThan(20 * 1024);
 });
 
-test("routes: every body carries the build, the unknown is a 404, the graph and the search are not here yet", () => {
-  for (const path of ["meta", "home", "pages", "pages/concepts/alpha", "pages/absent", "revs", "tags", "log", "changes", "review", "paths", "paths/x", "path-nav", "maintenance", "maintenance/orphans", "nope", "meta/x", "pages?limit=0", "graph/overview", "suggest?q=a", "facets", ""]) {
+test("routes: every body carries the build, the unknown is a 404, the search is not here yet", () => {
+  for (const path of ["meta", "home", "pages", "pages/concepts/alpha", "pages/absent", "revs", "tags", "log", "changes", "review", "paths", "paths/x", "path-nav", "maintenance", "maintenance/orphans", "nope", "meta/x", "pages?limit=0", "graph/overview", "graph/area", "graph/x", "suggest?q=a", "facets", ""]) {
     expect(fx.get(path).body.build, path).toBe(fx.build);
   }
-  for (const path of ["nope", "meta/x", "home/x", "graph/overview", "graph/area?x0=0", "suggest?q=a", "facets", "", "tags/x", "log/x"]) {
+  for (const path of ["nope", "meta/x", "home/x", "graph/", "graph/x", "graph/overview/x", "suggest?q=a", "facets", "", "tags/x", "log/x"]) {
     expect(fx.get(path), path).toEqual({ status: 404, body: { build: fx.build, error: expect.any(String), code: "not_found" } });
   }
   expect(fx.get("meta/").status).toBe(200); // a trailing slash is the same route
@@ -381,3 +384,146 @@ test("payload budgets (uncompressed) at the scale of the fixture and of 300 gene
     expect(bytes(a.get("pages?limit=200").body)).toBeLessThan(400 * 1024); // a hard cap of the doc: 2 MB, 400 KB above which a call is a smell
   }
 });
+
+// ---- graph/* ------------------------------------------------------------------------------------------------------------
+
+const uniq = (a: string[]) => [...new Set(a)].sort();
+/** A `GraphData` rebuilt from the endpoints alone: the overview, then one `area` over the frame with every field. */
+function rebuilt(a: Api): GraphData {
+  const ov = a.get("graph/overview?include=description,tags").body, f = ov.frame;
+  const area = a.get(`graph/area?x0=${f.x0}&y0=${f.y0}&x1=${f.x1}&y1=${f.y1}&limit=2000&include=description,tags`).body;
+  expect(area.truncated).toBe(false);
+  expect(ov.misc).toEqual({ communities: 0, pages: 0 });
+  const cells = new Map<string, { id: string; points: number[] }[]>();
+  for (const c of area.cells) (cells.get(c.continent) ?? cells.set(c.continent, []).get(c.continent)!).push({ id: c.id, points: c.points });
+  return { nodes: area.nodes, links: area.links, communities: ov.communities, continents: ov.continents.map((c: any) => ({ ...c, cells: cells.get(c.id) ?? [] })) };
+}
+const sameSet = (got: any[], want: any[], key = (x: any) => x.id as string) => {
+  const sort = (l: any[]) => [...l].sort((p, q) => (key(p) < key(q) ? -1 : key(p) > key(q) ? 1 : 0));
+  expect(sort(got)).toEqual(sort(want));
+};
+
+test("graph: the endpoints rebuild graph.json (nodes, links with mutual, communities, continents with borders, cells), on the fixture and the generated wiki", () => {
+  for (const a of [fx, big]) {
+    const got = rebuilt(a), want = a.model.graph;
+    expect(want.nodes.length).toBeGreaterThan(5);
+    expect(want.links.some((l) => l.mutual)).toBe(true);
+    // a node's tags are the page's own: alphabetical, once each (front-matter order is not kept, as for pages)
+    sameSet(got.nodes, want.nodes.map((n) => ({ ...n, tags: uniq(n.tags) })));
+    sameSet(got.links, want.links, (l) => `${l.source}\t${l.target}`);
+    sameSet(got.communities, want.communities);
+    sameSet(got.continents.map((c) => ({ ...c, cells: [...c.cells].sort(byId) })), want.continents.map((c) => ({ ...c, cells: [...c.cells].sort(byId) })));
+  }
+});
+
+test("graph/overview: continents with borders and no cells, communities by size, hubs by degree with the links among them", () => {
+  const { status, body } = big.get("graph/overview"), g = big.model.graph;
+  expect(status).toBe(200);
+  expect(Object.keys(body)).toEqual(["build", "frame", "continents", "communities", "misc", "hubs"]);
+  expect(body.continents.every((c: any) => !("cells" in c) && Array.isArray(c.borders))).toBe(true);
+  expect(body.hubs.nodes[0]).toEqual({ id: expect.any(String), title: expect.any(String), type: expect.any(String), degree: expect.any(Number), x: expect.any(Number), y: expect.any(Number), community: expect.any(String) });
+  const top = [...g.nodes].sort((a, b) => b.degree - a.degree || (a.id < b.id ? -1 : 1)).slice(0, 200).map((n) => n.id);
+  expect(body.hubs.nodes.map((n: any) => n.id)).toEqual(top);
+  const set = new Set(top);
+  sameSet(body.hubs.links, g.links.filter((l) => set.has(l.source) && set.has(l.target)), (l) => `${l.source}\t${l.target}`);
+  const f = body.frame;
+  expect(f).toEqual({ x0: Math.min(...g.nodes.map((n) => n.x)), y0: Math.min(...g.nodes.map((n) => n.y)), x1: Math.max(...g.nodes.map((n) => n.x)), y1: Math.max(...g.nodes.map((n) => n.y)) });
+  expect(bytes(body)).toBeLessThan(250 * 1024);
+});
+
+test("graph/neighbourhood: BFS over links in either direction, the centre kept, the rest cut by degree then id; 404 for an unknown id", () => {
+  const g = big.model.graph, adj = new Map<string, Set<string>>();
+  for (const l of g.links) { (adj.get(l.source) ?? adj.set(l.source, new Set()).get(l.source)!).add(l.target); (adj.get(l.target) ?? adj.set(l.target, new Set()).get(l.target)!).add(l.source); }
+  const deg = new Map(g.nodes.map((n) => [n.id, n.degree])), centre = [...g.nodes].sort((a, b) => b.degree - a.degree || (a.id < b.id ? -1 : 1))[0]!.id;
+  const ball = (depth: number) => {
+    const seen = new Set([centre]);
+    let fr = [centre];
+    for (let d = 0; d < depth; d++) { const nx: string[] = []; for (const n of fr) for (const m of adj.get(n) ?? []) if (!seen.has(m)) { seen.add(m); nx.push(m); } fr = nx; }
+    return seen;
+  };
+  for (const depth of [1, 2]) {
+    const r = big.get(`graph/neighbourhood?id=${encodeURIComponent(centre)}&depth=${depth}&limit=500`).body, want = ball(depth);
+    expect(r.truncated).toBe(false);
+    expect(new Set(r.nodes.map((n: any) => n.id))).toEqual(want);
+    sameSet(r.links, g.links.filter((l) => want.has(l.source) && want.has(l.target)), (l) => `${l.source}\t${l.target}`);
+  }
+  const all2 = [...ball(2)].filter((n) => n !== centre).sort((a, b) => deg.get(b)! - deg.get(a)! || (a < b ? -1 : 1));
+  const cut = big.get(`graph/neighbourhood?id=${encodeURIComponent(centre)}&depth=2&limit=10`).body;
+  expect(cut.truncated).toBe(true);
+  expect(cut.nodes.map((n: any) => n.id)).toEqual([centre, ...all2.slice(0, 9)].sort((a, b) => (a === centre ? -1 : b === centre ? 1 : deg.get(b)! - deg.get(a)! || (a < b ? -1 : 1))));
+  const set = new Set(cut.nodes.map((n: any) => n.id));
+  expect(cut.links.every((l: any) => set.has(l.source) && set.has(l.target))).toBe(true);
+  expect(big.get(`graph/neighbourhood?id=${encodeURIComponent(centre)}&limit=1`).body).toMatchObject({ nodes: [{ id: centre }], links: [], truncated: true });
+  expect(big.get(`graph/neighbourhood?id=${encodeURIComponent(centre)}`).body.nodes[0]).not.toHaveProperty("description"); // depth 1, 150: defaults
+  expect(big.get("graph/neighbourhood?id=nope/absent")).toEqual({ status: 404, body: { build: big.build, error: expect.any(String), code: "page_not_found" } });
+});
+
+test("graph/nodes: the nodes and their cells, in the order asked, the unknown listed apart; include= adds description and tags", () => {
+  const g = big.model.graph, ids = [g.nodes[5]!.id, "nope/absent", g.nodes[2]!.id, g.nodes[5]!.id];
+  const r = big.get(`graph/nodes?ids=${ids.map(encodeURIComponent).join(",")}&include=description,tags`).body;
+  expect(r.nodes.map((n: any) => n.id)).toEqual([g.nodes[5]!.id, g.nodes[2]!.id]);
+  expect(r.missing).toEqual(["nope/absent"]);
+  expect(r.cells.map((c: any) => c.id).sort()).toEqual([g.nodes[5]!.id, g.nodes[2]!.id].sort());
+  expect(r.nodes[0]).toMatchObject({ description: g.nodes[5]!.description, tags: uniq(g.nodes[5]!.tags) });
+  expect(big.get("graph/nodes?ids=").body).toMatchObject({ nodes: [], cells: [], missing: [] });
+});
+
+test("graph: limits and parameters are checked (400), never clamped; every graph body carries the build; the new limits are in meta", () => {
+  expect(big.get("meta").body.limits).toMatchObject({ neighbourhood: { default: 150, max: 500 }, area: { default: 500, max: 2000 }, nodes: { max: 200 }, overview: { communities: 300, hubs: 200 } });
+  const id = encodeURIComponent(big.model.graph.nodes[0]!.id), box = "x0=-1e9&y0=-1e9&x1=1e9&y1=1e9";
+  for (const path of [
+    `graph/area?${box}&limit=2001`, `graph/area?${box}&limit=0`, `graph/area?${box}&limit=abc`, `graph/area?${box}&limit=-1`, `graph/area?${box}&include=md`,
+    "graph/area", "graph/area?x0=0&y0=0&x1=abc&y1=1", "graph/area?x0=1&y0=0&x1=0&y1=1", "graph/area?x0=&y0=0&x1=1&y1=1", "graph/area?x0=0&y0=0&x1=Infinity&y1=1",
+    `graph/neighbourhood?id=${id}&limit=501`, `graph/neighbourhood?id=${id}&limit=0`, `graph/neighbourhood?id=${id}&limit=x`, `graph/neighbourhood?id=${id}&depth=0`,
+    `graph/neighbourhood?id=${id}&depth=3`, `graph/neighbourhood?id=${id}&depth=x`, "graph/neighbourhood", "graph/neighbourhood?id=", "graph/nodes",
+    `graph/nodes?ids=${Array.from({ length: 201 }, (_, i) => `p${i}`).join(",")}`, "graph/overview?include=tags,md",
+  ]) {
+    const r = big.get(path);
+    expect(r, path).toEqual({ status: 400, body: { build: big.build, error: expect.any(String), code: "bad_request" } });
+  }
+  expect(big.get(`graph/area?${box}&limit=2000`).status).toBe(200);
+  expect(big.get(`graph/nodes?ids=${Array.from({ length: 200 }, (_, i) => `p${i}`).join(",")}`).status).toBe(200);
+  for (const path of [`graph/neighbourhood?id=${id}`, `graph/area?${box}`, `graph/nodes?ids=${id}`, "graph/overview"]) expect(big.get(path).body.build, path).toBe(big.build);
+  expect(big.get("graph/area?x0=5&y0=5&x1=5&y1=5").body).toEqual({ build: big.build, nodes: [], links: [], cells: [], truncated: false });
+});
+
+test("graph/area at 2 000 nodes: the cut keeps the top `limit` by degree (then id) over the whole rectangle, truncated, links only among them", async () => {
+  const N = 2600, tpl = fx.model.data.pages[0]!;
+  const id = (i: number) => `n/p${String(i).padStart(4, "0")}`;
+  const nodes = Array.from({ length: N }, (_, i) => ({
+    id: id(i), title: `N ${i}`, description: "", type: "Concept", tags: [], degree: (i * 7) % 40, x: (i * 37) % 1000 + 0.5, y: (i * 91) % 700 + 0.25, community: `c${i % 9}`,
+  }));
+  const links: GraphData["links"] = [];
+  for (let i = 0; i < N; i++) { links.push({ source: id(i), target: id((i + 1) % N) }); if (i % 3 === 0) links.push({ source: id(i), target: id((i + 5) % N) }); }
+  const merged = new Map(links.map((l) => [`${l.source}\t${l.target}`, l]));
+  const graph: GraphData = { nodes, links: [...merged.values()].filter((l) => l.source < l.target || !merged.has(`${l.target}\t${l.source}`)).map((l) => (merged.has(`${l.target}\t${l.source}`) ? { ...l, mutual: true as const } : l)),
+    communities: [], continents: [{ id: "k", label: "K", size: N, x: 0, y: 0, w: 1000, h: 700, borders: [], cells: nodes.map((n) => ({ id: n.id, points: [n.x, n.y, n.x + 1, n.y, n.x, n.y + 1] })) }] };
+  const pages = nodes.map((n) => ({ ...tpl, id: n.id, title: n.title, tags: [], sources: [], related: [] }));
+  const file = join(mkdtempSync(join(tmpdir(), "cortex-siteapi-graph-")), "site.db");
+  const w = writeSiteDb(file, { ...fx.model, data: { ...fx.model.data, pages }, graph, generatedAt: AT });
+  publishSiteDb(w.tmp, file);
+  const opened = openSiteDb(file);
+  if (!opened.ok) throw new Error(opened.error);
+  try {
+    const get = (path: string) => siteApi(opened.db, new URL(`http://localhost/api/site/${path}`), { build: w.buildId }) as { status: number; body: any };
+    const top = (x0: number, y0: number, x1: number, y1: number, limit: number) => nodes.filter((n) => n.x >= x0 && n.x <= x1 && n.y >= y0 && n.y <= y1)
+      .sort((a, b) => b.degree - a.degree || (a.id < b.id ? -1 : 1)).slice(0, limit);
+    for (const [x0, y0, x1, y1] of [[0, 0, 1000, 700], [150, 120, 640, 450], [100, 100, 100.9, 700]] as const) {
+      const inside = nodes.filter((n) => n.x >= x0 && n.x <= x1 && n.y >= y0 && n.y <= y1).length;
+      const r = get(`graph/area?x0=${x0}&y0=${y0}&x1=${x1}&y1=${y1}&limit=2000`).body, want = top(x0, y0, x1, y1, 2000);
+      expect(r.truncated).toBe(inside > 2000);
+      expect(r.nodes.map((n: any) => n.id)).toEqual(want.map((n) => n.id));
+      const set = new Set(want.map((n) => n.id));
+      expect(r.links.every((l: any) => set.has(l.source) && set.has(l.target))).toBe(true);
+      sameSet(r.links, graph.links.filter((l) => set.has(l.source) && set.has(l.target)), (l) => `${l.source}\t${l.target}`);
+      expect(r.cells.map((c: any) => c.id).sort()).toEqual([...set].sort());
+    }
+    const whole = get("graph/area?x0=0&y0=0&x1=1000&y1=700&limit=2000").body;
+    expect(whole.nodes).toHaveLength(2000);
+    expect(whole.truncated).toBe(true);
+    expect(Math.min(...whole.nodes.map((n: any) => n.degree))).toBeGreaterThan(0); // the 600 cut are the lowest degrees, not a cell's worth
+    expect(bytes(whole)).toBeLessThan(2 * 1024 * 1024);
+    expect(get("graph/overview").body.frame).toEqual({ x0: 0.5, y0: 0.25, x1: Math.max(...nodes.map((n) => n.x)), y1: Math.max(...nodes.map((n) => n.y)) });
+    expect(bytes(get("graph/overview").body)).toBeLessThan(250 * 1024);
+  } finally { opened.db.close(); }
+}, 60_000);
