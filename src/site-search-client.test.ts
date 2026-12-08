@@ -8,7 +8,7 @@ import { cardsVia, favQuery, type Get } from "../site/src/lib/data/page-query";
 import { facetsBody, suggestBody } from "../site/src/lib/data/shapes";
 import { parseQuery } from "../site/src/lib/query";
 import { buildTerms, createEngine, facetCounts, search, suggest } from "../site/src/lib/search-engine";
-import { apiCounters, rows, rowsFrom, sendable, serverAsks, usesFav, type Hybrid } from "../site/src/lib/server-search";
+import { apiCounters, favOnly, favRows, rows, rowsFrom, sendable, serverAsks, usesFav, type Hybrid } from "../site/src/lib/server-search";
 import { buildSiteData } from "./export";
 import { siteApi } from "./site-api";
 import { AT, bigWiki, fixtureWiki } from "./site-api-wiki";
@@ -149,4 +149,17 @@ test("rowsFrom on cards applies is:fav to the server's hits as rows does on the 
   }
   // without is:fav in the answer nothing is filtered (the server did it all)
   expect(rowsFrom((id) => { const doc = cards.get(id); return doc && { doc }; }, parseQuery("#alpha"), { hits: res.hits, ignored: [] }, () => false).length).toBe(docs.length);
+});
+
+test("favourites too many to send (sendable undefined): a query of is:fav and operators only is listed from the favourites' cards, as the engine lists it", async () => {
+  const favIds = fx.engine.docs.filter((_, i) => i % 2 === 0).map((d) => d.id), isFav = (id: string) => favIds.includes(id);
+  expect(sendable(Array.from({ length: 501 }, (_, i) => `c/${i}`))).toBeUndefined();
+  const cards = await cardsVia(fx.get, favIds);
+  for (const q of ["is:fav", "is:fav #alpha", "is:fav type:concept", "type:concept is:fav", "est:favori type:entity"]) {
+    const p = parseQuery(q);
+    expect(favOnly(p), q).toBe(true);
+    expect(favRows(cards, p, isFav).map((r) => r.doc.id), q).toEqual(search(fx.engine, q, isFav, 1000).hits.map((h) => h.doc.id));
+  }
+  expect(favRows(cards, parseQuery("is:fav"), isFav).length).toBeGreaterThan(0);
+  for (const q of ["alpha is:fav", "is:fav -alpha", "(is:fav OR #alpha)", "-is:fav", "#alpha"]) expect(favOnly(parseQuery(q)), q).toBe(false);
 });

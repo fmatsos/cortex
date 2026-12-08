@@ -22,7 +22,7 @@
 	import { siteBase, toPage, toRoute } from "#lib/links.js";
 	import { activeValues, diagnose, IS_VALUES, isEmpty, localizeQuery, parseQuery, removeToken, token, valueWords, wantsFav, withPassage } from "#lib/query.js";
 	import { type Engine, facetCounts, facetsOf, highlight, loadEngine, rank as localRank, search as run } from "#lib/search-client.js";
-	import { apiCounters, cachedHybrid, cachedJudged, hybrid, judged, probe, rows as serverRows, rowsFrom, SERVER_LIMIT, sections, sendable, serverAsks, TYPING_MS, usesFav, worthAsking, type Hybrid, type Judged, type Row } from "#lib/server-search.js";
+	import { apiCounters, cachedHybrid, cachedJudged, favOnly, favRows, hybrid, judged, probe, rows as serverRows, rowsFrom, SERVER_LIMIT, sections, sendable, serverAsks, TYPING_MS, usesFav, worthAsking, type Hybrid, type Judged, type Row } from "#lib/server-search.js";
 	import { API, siteSource } from "#lib/data/source.js";
 	import type { ApiFacets } from "#lib/data/shapes.js";
 	import { cardOf, cardsOf } from "#lib/page-cards.js";
@@ -112,7 +112,7 @@
 	// api mode: the last answer stays on screen, marked as loading, while the next one comes (a typing pause is a request, not an instant lookup)
 	const srv = $derived(API ? server : server && server.q === text && engine ? server : undefined);
 	// api mode: the server's hits, their pages read by id (the server evaluated `is:fav` with the favourites it was sent; `rowsFrom` only checks it when it could not)
-	const apiRows = $derived(srv ? rowsFrom((id) => { const doc = cardOf(id); return doc && { doc }; }, parsed, srv.res, favs.has) : []);
+	const apiRows = $derived(!srv ? [] : favOnly(parsed) && !sendable(favs.ids) ? favRows(favs.ids.flatMap((id) => cardOf(id) ?? []), parsed, favs.has) : rowsFrom((id) => { const doc = cardOf(id); return doc && { doc }; }, parsed, srv.res, favs.has));
 	const srvRows = $derived(API ? apiRows : srv ? serverRows(engine!, parsed, srv.res, favs.has) : []);
 	const onServer = $derived(!!srv && srvRows.length > 0);
 	const srvIds = $derived(new Set(srvRows.map((r) => r.doc.id)));
@@ -271,8 +271,8 @@
 	$effect(() => {
 		if (!API) return;
 		const v = search.q.trim(), validated = search.validated.trim() === v;
-		const p = untrack(() => parsed), fav = usesFav(p) ? sendable(favs.ids) : undefined;
-		void [again, fav];
+		const p = untrack(() => parsed), fav = usesFav(p) ? sendable(favs.ids) : undefined, local = favOnly(p) && !fav;
+		void [again, fav, local ? favs.ids.length : 0];
 		otherOpen = moreOpen = undefined;
 		if (!v) { server = undefined; failed = false; return; }
 		const ctl = new AbortController();
@@ -286,7 +286,7 @@
 		};
 		const id = setTimeout(() => void untrack(async () => {
 			try {
-				if (!serverAsks(p)) { server = { q: v, res: { hits: [], ignored: [] }, phase: "plain" }; failed = false; return; }
+				if (!serverAsks(p) || local) { if (local) await cardsOf(favs.ids); if (!ctl.signal.aborted) { server = { q: v, res: { hits: [], ignored: [] }, phase: "plain" }; failed = false; } return; }
 				const early = cachedHybrid(v, fav), cached = validated ? cachedJudged(v, fav) : undefined;
 				if (cached) { await apply(cached, cached.judged ? "judged" : "plain", cached, true); return; }
 				const hyb = (early ? Promise.resolve(early) : hybrid(v, ctl.signal, fetch, fav)).then((r) => apply(r, validated ? "judging" : "plain"));

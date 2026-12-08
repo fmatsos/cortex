@@ -1,4 +1,4 @@
-import { isEmpty, matches, parseQuery, type Parsed } from "./query";
+import { isEmpty, matches, parseQuery, wantsFav, type Parsed } from "./query";
 import { favQuery } from "./data/page-query";
 export { sendable } from "./data/page-query";
 import { spaceApi } from "./space";
@@ -163,6 +163,17 @@ export const usesFav = (p: Parsed): boolean => p.ops.some((o) => o.key === "is" 
  * without `is:fav`: when the server left it out (`ignored`) the rows shown are the answer and the counters are computed over them, as the local engine's.
  */
 export const apiCounters = (a: ApiFacets, shown: SearchDoc[], isFav: (id: string) => boolean): Facets => (a.ignored ? facetsOf(shown, isFav) : a.facets);
+
+/**
+ * Api mode, favourites too many to send (`sendable` undefined): a query that is `is:fav` and operators only (no free word, phrase, exclusion or group) is answered here,
+ * the favourites' cards (`pages?ids=`) filtered by the site's matcher and sorted by title, as the local engine listed it.
+ * ponytail: only this case; `alpha is:fav` stays the server's hits filtered here (`rowsFrom`). Upgrade path: a POST body for `/api/search`, so the list need not fit a URL.
+ */
+export const favOnly = (p: Parsed): boolean => wantsFav(p) && !p.words.length && !p.phrases.length && !p.exclude.length && !p.groups.length;
+export function favRows(cards: SearchDoc[], p: Parsed, isFav: (id: string) => boolean): Row[] {
+	return cards.filter((d) => matches(d, p, isFav)).sort((a, b) => a.title.localeCompare(b.title))
+		.map((doc) => ({ doc, hit: { id: doc.id, title: doc.title, type: doc.type, extract: "", match: "filter" as const } }));
+}
 
 /** Api mode: does the server have something to search for? Not an empty query. */
 export const serverAsks = (p: Parsed): boolean => !isEmpty(p);
