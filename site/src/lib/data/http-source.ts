@@ -1,14 +1,20 @@
 import { apiHeaders } from "#lib/app-auth.js";
 import { apiCredentials } from "#lib/server-url.js";
 import { spaceApi } from "#lib/space.js";
-import { PAGE_INCLUDE, drain, graphVia, pagesText, drainMaintenance, pageEndpoint, siteEndpoint, WHOLE, type Get } from "./page-query.js";
-import { changesOf, HOME_LOG, homeOf, logOf, maintenanceOf, pathOf, pathsOf, reviewOf, tagsOf } from "./shapes.js";
+import { PAGE_INCLUDE, cardsVia, drain, graphVia, pagesText, drainMaintenance, pageEndpoint, siteEndpoint, WHOLE, type Get } from "./page-query.js";
+import { changesOf, facetsBody, HOME_LOG, homeOf, logOf, maintenanceOf, pathOf, pathsOf, reviewOf, suggestBody, tagsOf } from "./shapes.js";
 import type { Fetch, SiteSource } from "./source.js";
 
 /** The live API of `cortex serve`: `spaceApi` adds the space (`/s/<name>`) and, in the app, the instance; Bearer in the app, the cookie on the web. */
 const getter = (f: Fetch): Get => async (path) => {
 	const res = await f(spaceApi(siteEndpoint(path)), { credentials: apiCredentials(), headers: apiHeaders() });
 	return { status: res.status, body: await res.json().catch(() => ({})) };
+};
+
+const asked = async (get: Get, what: string, q: string) => {
+	const { status, body } = await get(`${what}?q=${encodeURIComponent(q)}`);
+	if (status !== 200) throw new Error(`site api ${what} ${status}`);
+	return body;
 };
 
 export const httpSource: SiteSource = {
@@ -40,4 +46,7 @@ export const httpSource: SiteSource = {
 	// ponytail: one `graph/area` over the whole frame, so at most 2 000 nodes (the highest-degree ones) and the links among them. Upgrade path: viewport
 	// streaming per continent (step 4c); continents are repacked with other shifts, so a screen rectangle is not one rectangle of the export frame: ask per continent.
 	graph: (f) => graphVia(getter(f)),
+	cards: (ids, f) => cardsVia(getter(f), ids),
+	async facets(q, f) { return facetsBody(await asked(getter(f), "facets", q)); },
+	async suggest(q, f) { return suggestBody(await asked(getter(f), "suggest", q)); },
 };

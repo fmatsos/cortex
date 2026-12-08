@@ -13,7 +13,8 @@
 	import { toPage, toRoute, toTag } from "#lib/links.js";
 	import { pickDaily } from "#lib/daily-pick.js";
 	import type { IconName } from "#lib/icons.js";
-	import { type Engine, loadEngine } from "#lib/search-client.js";
+	import { cardsOf } from "#lib/page-cards.js";
+	import type { SearchDoc } from "#lib/types.js";
 	import { search } from "#lib/search-state.svelte.js";
 	import { typeColor, typeIcon, typePlural } from "#lib/type-meta.js";
 	import { t } from "#lib/i18n/index.js";
@@ -27,9 +28,9 @@
 	};
 	const urlOf = (q: string) => `${toRoute("/search")}?q=${encodeURIComponent(q)}`;
 
-	// Favorites are specific to this browser: they are found in the search index (loaded only if there are any)
-	let engine = $state<Engine>();
-	$effect(() => { if (favs.ids.length && !engine) loadEngine().then((e) => (engine = e), () => {}); });
+	// Favorites are specific to this browser: their pages are read by id (the search index's docs in a static site, `pages?ids=` through the API; only if there are any)
+	let favPages = $state<SearchDoc[]>();
+	$effect(() => { if (favs.ids.length) void cardsOf(favs.ids).then((d) => (favPages = d), () => {}); });
 	// daily picks: the day of the last log entry in the prerendered page (so that it only changes with the wiki), today's once in the browser (they change without a rebuild)
 	let today = $state<number>();
 	onMount(() => { today = Math.floor(Date.now() / 864e5); });
@@ -52,7 +53,7 @@
 	].join(" · "));
 	const showNotes = $derived(content.includes("notes"));
 	const showResources = $derived(!showNotes || content.includes("resources"));
-	const favDocs = $derived(engine ? engine.docs.filter((d) => favs.has(d.id)).sort((a, b) => a.title.localeCompare(b.title, "fr")) : []);
+	const favDocs = $derived(favPages ? favPages.filter((d) => favs.has(d.id)).sort((a, b) => a.title.localeCompare(b.title, "fr")) : []);
 </script>
 
 <svelte:head><title>{t("home.title")}</title></svelte:head>
@@ -106,7 +107,7 @@
 {#if favs.ids.length}
 	<section id="favorites" aria-labelledby="h-favorites" class="bg-muted mt-10 flex flex-col border p-4 shadow-surface sm:p-5">
 		<h2 id="h-favorites" class="anchor-target flex items-center gap-2 text-xl font-semibold"><Icon name="favorites" size={24} class="text-favorite" />{t("favs.title")} <span class="text-muted-foreground text-sm font-normal">{t("favs.count", { count: favs.ids.length })}</span></h2>
-		{#if engine}
+		{#if favPages}
 			<!-- the panel spans the whole width: the favorites flow in two columns on wide screens -->
 			<p class="sr-only" role="status">{t("common.pages", { count: Math.min(favDocs.length, FAVS_SHOWN) })}</p>
 			<ul class="mt-3 grid gap-x-8 lg:grid-cols-2">

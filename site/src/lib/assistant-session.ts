@@ -6,7 +6,7 @@ import { assistant, keysOf, type PageRef, type Segment, type SavedTurn, type Tur
 import { conversationActions, createConversation, getConversation, updateConversation, type Conversation } from "./conversations";
 import { conversationFilename, conversationMarkdown, normalizeTitle } from "./conversation-markdown";
 import { download, siteUrl } from "./export-file";
-import { loadEngine } from "./search-client";
+import { cardsOf } from "./page-cards";
 import { account } from "./account.svelte";
 
 // The conversation of the assistant and the account: save it, resume a saved one, export it as Markdown. The state is the
@@ -50,9 +50,9 @@ export async function saveConversation(title?: string): Promise<SaveResult> {
 
 // ---- export -----------------------------------------------------------------------------------------------------------
 
-/** Page titles for the Sources list; without the index (a failure to load it) the ids stand in. */
-async function pageTitles(): Promise<(id: string) => string | undefined> {
-	try { const docs = (await loadEngine()).docs; const by = new Map(docs.map((d) => [d.id, d.title])); return (id) => by.get(id); } catch { return () => undefined; }
+/** Page titles for the Sources list of these turns; without the index or the API (a failure to load) the ids stand in. */
+async function pageTitles(turns: SavedTurn[]): Promise<(id: string) => string | undefined> {
+	try { const by = new Map((await cardsOf(turns.flatMap((t) => t.pages ?? []))).map((d) => [d.id, d.title])); return (id) => by.get(id); } catch { return () => undefined; }
 }
 
 /** Downloads the conversation on screen (its answered exchanges) as Markdown. */
@@ -60,14 +60,15 @@ export async function exportCurrent() {
 	const turns = assistant.complete;
 	if (!turns.length) return;
 	const title = assistant.saved?.title || defaultTitle(turns);
-	const text = conversationMarkdown({ title, turns: toSavedTurns(turns), site: siteUrl(), pageTitle: await pageTitles(), created: assistant.saved?.created_at || undefined });
+	const saved = toSavedTurns(turns);
+	const text = conversationMarkdown({ title, turns: saved, site: siteUrl(), pageTitle: await pageTitles(saved), created: assistant.saved?.created_at || undefined });
 	download(conversationFilename(title), text);
 }
 
 /** Downloads a saved conversation as Markdown (from the account page). Throws when it cannot be read. */
 export async function exportSaved(id: string) {
 	const c = await getConversation(id);
-	download(conversationFilename(c.title), conversationMarkdown({ title: c.title, turns: c.turns, site: siteUrl(), pageTitle: await pageTitles(), created: c.created_at, updated: c.updated_at }));
+	download(conversationFilename(c.title), conversationMarkdown({ title: c.title, turns: c.turns, site: siteUrl(), pageTitle: await pageTitles(c.turns), created: c.created_at, updated: c.updated_at }));
 }
 
 // ---- resume -----------------------------------------------------------------------------------------------------------

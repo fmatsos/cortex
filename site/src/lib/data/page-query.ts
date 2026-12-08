@@ -1,5 +1,5 @@
-import type { GraphData } from "#lib/types.js";
-import { pageText, type PagesResult } from "./shapes.js";
+import type { GraphData, SearchDoc } from "#lib/types.js";
+import { docOf, pageText, type PagesResult } from "./shapes.js";
 
 /** Parts of a page that the wiki route reads: all of them, `md` included (Copy the Markdown, journey export). About 8 KB more per page than the default of `pages/<id>`. */
 export const PAGE_INCLUDE = "html,md,toc,notes,sources,backlinks,related";
@@ -81,6 +81,18 @@ export async function pagesText(get: Get, ids: readonly string[]): Promise<Pages
 		}
 	}
 	return out;
+}
+
+const CARDS = 200; // `pages?ids=` without `include`: at most 200 ids (SITE_LIMITS.ids.max of src/site-api.ts)
+
+/** The cards of pages through `pages?ids=`, 200 ids per request, as the search side's docs (no text), in the order of `ids`; a page the wiki does not have is left out. Throws on a non-200. */
+export async function cardsVia(get: Get, ids: readonly string[]): Promise<SearchDoc[]> {
+	const all = [...new Set(ids)], by = new Map<string, SearchDoc>();
+	for (let i = 0; i < all.length; i += CARDS) {
+		const body = ok(await get(`pages?ids=${all.slice(i, i + CARDS).map(encodeURIComponent).join(",")}`), "site api pages");
+		for (const c of body.items as Record<string, any>[]) by.set(c.id, docOf(c));
+	}
+	return all.flatMap((id) => by.get(id) ?? []);
 }
 
 const AREA_MAX = 2000; // SITE_LIMITS.area.max of src/site-api.ts

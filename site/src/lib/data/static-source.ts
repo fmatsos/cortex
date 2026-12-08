@@ -1,4 +1,5 @@
 import { resolve } from "$app/paths";
+import { loadEngine } from "#lib/search-client.js";
 import { pageEndpoint, siteEndpoint } from "./page-query.js";
 import { changesOf, homeOf, logOf, maintenanceOf, pageText, pathOf, pathsOf, reviewOf, tagsOf } from "./shapes.js";
 import type { PagesResult } from "./shapes.js";
@@ -52,4 +53,12 @@ export const staticSource: SiteSource = {
 		if (!res.ok) throw new Error(`HTTP ${res.status}`);
 		return { data: await res.json(), truncated: false };
 	},
+	// The search index's docs, which the static site loads anyway (the local search): no live `pages?ids=` in a static export.
+	async cards(ids, f) {
+		const want = new Set(ids), by = new Map((await loadEngine()).docs.filter((d) => want.has(d.id)).map((d) => [d.id, d]));
+		return [...new Set(ids)].flatMap((id) => by.get(id) ?? []);
+	},
+	// no `/api/` on a static host: the local engine answers (search-engine.ts)
+	facets: () => Promise.reject(new Error("facets: api mode only")),
+	suggest: () => Promise.reject(new Error("suggest: api mode only")),
 };

@@ -2,7 +2,8 @@ import type { Change } from "../changes.js";
 import type { MaintenanceData, PathData } from "../paths.js";
 import type { ReviewItem } from "../review-queue.js";
 import type { Key } from "../i18n/index.js";
-import type { LogEntryData } from "../types.js";
+import type { LogEntryData, SearchDoc } from "../types.js";
+import type { Facets, FilterSuggestion } from "../search-engine.js";
 import { withIds } from "../log-view.js";
 import { briefs } from "../news.js";
 import { logSearch } from "./log-search.js";
@@ -46,3 +47,17 @@ export const pageText = (p: Body): PageText | undefined => typeof p.md === "stri
 
 /** `missing`: not in the wiki; `failed`: could not be read (the network). */
 export type PagesResult = { found: PageText[]; missing: string[]; failed: string[] };
+
+/** A card of the API as the search side reads a page (no text: `text` is empty, the server did the searching). */
+export const docOf = (c: Body): SearchDoc => ({ id: c.id, title: c.title, description: c.description, type: c.type, tags: c.tags, status: c.status, verified: !!c.verified, needsReview: !!c.needsReview, partial: !!c.partial, text: "" });
+
+/** `facets` as the page's counters: `flags.fav` is the browser's (the server does not know the favourites), the page fills it. `ignored`: the server left an operator out (`is:fav`). */
+export type ApiFacets = { facets: Facets; ignored: boolean; tagsTotal: number };
+export const facetsBody = (b: Body): ApiFacets => ({
+	facets: { total: b.total, type: b.type, status: b.status, flags: { fav: 0, ...b.flags }, tags: b.tags },
+	ignored: Array.isArray(b.ignored) && b.ignored.length > 0, tagsTotal: b.tagsTotal,
+});
+
+/** `suggest`: the filters as the palette offers them, and the titles as cards (the palette shows type and title; the page cards are fetched by the caller). */
+export type ApiSuggest = { filters: FilterSuggestion[]; titles: { id: string; title: string; type: string }[] };
+export const suggestBody = (b: Body): ApiSuggest => ({ filters: b.filters, titles: b.titles });

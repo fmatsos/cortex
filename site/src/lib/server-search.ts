@@ -1,8 +1,9 @@
-import { isEmpty, matches, parseQuery, type Parsed } from "./query";
+import { isEmpty, matches, parseQuery, wantsFav, type Parsed } from "./query";
 import { spaceApi } from "./space";
 import { apiHeaders } from "./app-auth";
 import { apiCredentials } from "./server-url";
-import { rank, type Engine } from "./search-engine";
+import type { ApiFacets } from "./data/shapes";
+import { facetsOf, rank, type Engine, type Facets } from "./search-engine";
 import type { SearchDoc } from "./types";
 
 /**
@@ -21,6 +22,8 @@ export type Judged = Hybrid & { judged: boolean; model?: string; reason?: NotJud
 export const SERVER_LIMIT = 50;
 /** Wait before the single new attempt of a judged search that found the server busy (429). */
 export const RETRY_MS = 1500;
+/** Pause after the last keystroke before a live request (the palette and the results page, in api mode). */
+export const TYPING_MS = 250;
 const api = () => spaceApi("/api/search");
 
 /** The search text of a query: only a query with free words or a phrase has something for the meaning to work on. */
@@ -122,21 +125,55 @@ const favBranch = (p: Parsed): boolean =>
  */
 export function rows(e: Engine, p: Parsed, res: Hybrid, isFav: (id: string) => boolean): Row[] {
 	const idx = indexOf(e);
-	const fav = res.ignored.includes("is:fav") ? { ...p, words: [], phrases: [], exclude: [] } : undefined;
-	const out: Row[] = [];
-	for (const hit of res.hits) {
-		const i = idx.get(hit.id);
-		if (i === undefined) continue;
-		const doc = e.docs[i];
-		if (fav && !matches(doc, fav, isFav, e.hay[i])) continue;
-		out.push({ doc, hit });
-	}
-	if (fav && favBranch(p)) {
+	const out = rowsFrom((id) => { const i = idx.get(id); return i === undefined ? undefined : { doc: e.docs[i], hay: e.hay[i] }; }, p, res, isFav);
+	if (res.ignored.includes("is:fav") && favBranch(p)) {
 		const have = new Set(out.map((r) => r.doc.id));
 		for (const r of rank(e, p, isFav)) if (isFav(r.doc.id) && !have.has(r.doc.id)) out.push({ doc: r.doc, hit: { id: r.doc.id, title: r.doc.title, type: r.doc.type, extract: "", match: "filter" } });
 	}
 	return out;
 }
+
+/**
+ * The part of `rows` that only needs to find a page by its id: `find` gives the doc and, when it has the text, its folded text (`hay`; without it the
+ * matcher reads title, description and tags). Api mode has cards, no text: the words and phrases inside a group are then checked on those three fields.
+ * ponytail: group words checked on metadata only in api mode (`(a OR is:fav)` misses a page that has `a` only in its text). Upgrade path: a `fav` parameter
+ * of `/api/search` (the server given the favourites' ids), which also lifts the 50-hit ceiling on `is:fav` mixed with free text.
+ */
+export function rowsFrom(find: (id: string) => { doc: SearchDoc; hay?: string } | undefined, p: Parsed, res: Hybrid, isFav: (id: string) => boolean): Row[] {
+	const fav = res.ignored.includes("is:fav") ? { ...p, words: [], phrases: [], exclude: [] } : undefined;
+	const out: Row[] = [];
+	for (const hit of res.hits) {
+		const f = find(hit.id);
+		if (!f) continue;
+		if (fav && !matches(f.doc, fav, isFav, f.hay)) continue;
+		out.push({ doc: f.doc, hit });
+	}
+	return out;
+}
+
+/**
+ * Api mode: the query is `is:fav` and operators only (no free word, phrase, exclusion or group). The server drops `is:fav` and would answer the
+ * pages of the other operators, 50 at most, of which the favourites are a part: instead the favourites themselves are listed (`favRows`).
+ */
+export const favOnly = (p: Parsed): boolean => wantsFav(p) && !p.words.length && !p.phrases.length && !p.exclude.length && !p.groups.length;
+
+/** The favourites' cards that pass every operator of the query, by title (as the local engine lists a query without free text). */
+export function favRows(cards: SearchDoc[], p: Parsed, isFav: (id: string) => boolean): Row[] {
+	return cards.filter((d) => matches(d, p, isFav)).sort((a, b) => a.title.localeCompare(b.title))
+		.map((doc) => ({ doc, hit: { id: doc.id, title: doc.title, type: doc.type, extract: "", match: "filter" as const } }));
+}
+
+/**
+ * Api mode: the counters of the page. `facets` counted the whole query without `is:fav` (and could not know the favourites): `flags.fav` is the favourites among
+ * the rows shown, and when the server left `is:fav` out (`ignored`) the shown rows are the answer and the counters are computed over them, as the local engine's.
+ * ponytail: `flags.fav` undercounts when more than SERVER_LIMIT pages match (choosing is:fav gives the right list).
+ */
+export function apiCounters(a: ApiFacets, shown: SearchDoc[], isFav: (id: string) => boolean): Facets {
+	return a.ignored ? facetsOf(shown, isFav) : { ...a.facets, flags: { ...a.facets.flags, fav: shown.filter((d) => isFav(d.id)).length } };
+}
+
+/** Api mode: does the server have something to search for? Not an empty query, nor one that only the favourites answer. */
+export const serverAsks = (p: Parsed): boolean => !isEmpty(p) && !favOnly(p);
 
 /** The judge's three sections of the rows: retained, related, and the rest (judged below the bars, or not judged) in the hybrid order. */
 export function sections(rs: Row[]): { retained: Row[]; related: Row[]; other: Row[] } {

@@ -1,9 +1,9 @@
 import type { Change } from "#lib/changes.js";
 import type { MaintenanceData, PathData } from "#lib/paths.js";
 import type { ReviewItem } from "#lib/review-queue.js";
-import type { GraphData, LogEntryData, PageData } from "#lib/types.js";
+import type { GraphData, LogEntryData, PageData, SearchDoc } from "#lib/types.js";
 import { httpSource } from "./http-source.js";
-import type { HomeData, PagesResult, PathSummary, TagCount } from "./shapes.js";
+import type { ApiFacets, ApiSuggest, HomeData, PagesResult, PathSummary, TagCount } from "./shapes.js";
 import { staticSource } from "./static-source.js";
 
 /** What the wiki route shows of one page: the page, and for each related page the titles of the sources it shares with this one. */
@@ -30,7 +30,14 @@ export interface SiteSource {
 	pages(ids: readonly string[], f: Fetch): Promise<PagesResult>;
 	/** The whole graph, as `graph.json` has it; `truncated`: the API held more pages than it gives (the highest-degree ones are in). */
 	graph(f: Fetch): Promise<{ data: GraphData; truncated: boolean }>;
+	/** The pages with these ids as the search side reads them (id order; a page the wiki lacks is left out). Api: `pages?ids=`; static: the search index's docs. */
+	cards(ids: readonly string[], f: Fetch): Promise<SearchDoc[]>;
+	/** Api mode only (a static host has neither): the counters of a query (`facets?q=`) and the completions of its last word (`suggest?q=`). */
+	facets(q: string, f: Fetch): Promise<ApiFacets>;
+	suggest(q: string, f: Fetch): Promise<ApiSuggest>;
 }
 
 declare const __SITE_MODE__: "static" | "api" | undefined; // `cortex export --data static|api` (vite.config.ts); undefined outside a build
-export const siteSource = (): SiteSource => (typeof __SITE_MODE__ !== "undefined" && __SITE_MODE__ === "api" ? httpSource : staticSource);
+/** The site reads the live API (`cortex export --data api`): no `search-index.json`, search through `/api/search`, `facets` and `suggest`. */
+export const API = typeof __SITE_MODE__ !== "undefined" && __SITE_MODE__ === "api";
+export const siteSource = (): SiteSource => (API ? httpSource : staticSource);
