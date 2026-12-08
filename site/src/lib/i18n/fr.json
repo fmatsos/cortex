@@ -1500,5 +1500,15 @@
 	"server.signedIn": "Connecté en tant que {name}.",
 	"server.noSignIn": "Cette instance ne propose pas de connexion : vous pouvez lire ce qu'elle partage, mais pas vous connecter.",
 	"ds.capability.signIn": "Se connecter avec GitHub",
-	"search.addIt": "L'ajouter à l'espace"
+	"search.addIt": "L'ajouter à l'espace",
+	"add.incoming.title": "Reçu d'une autre appli",
+	"add.incoming.lead": "Vérifiez ce qui a été partagé, choisissez l'espace, puis envoyez. Rien n'est ajouté avant.",
+	"add.incoming.submit": "Envoyer",
+	"add.incoming.ignore": "Ignorer",
+	"add.incoming.empty": "Donnez un lien, un texte ou au moins un fichier.",
+	"add.incoming.text": "Texte partagé",
+	"add.incoming.sentText": "Texte ajouté, il attend sa compilation.",
+	"add.incoming.walled": "{host} exige une connexion : Cortex ne pourra pas lire la page. Copiez le texte du post dans l'appli d'origine, collez-le dans le champ de texte, puis envoyez.",
+	"add.incoming.unreadable": "Ce fichier n'a pas pu être lu.",
+	"add.incoming.skipped": "Laissés de côté (10 fichiers et 25 Mo chacun au maximum) : {names}"
 }

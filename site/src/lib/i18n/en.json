@@ -1500,5 +1500,15 @@
 	"server.signedIn": "Signed in as {name}.",
 	"server.noSignIn": "This instance offers no sign-in: you can read what it shares, but not sign in.",
 	"ds.capability.signIn": "Sign in with GitHub",
-	"search.addIt": "Add it to the space"
+	"search.addIt": "Add it to the space",
+	"add.incoming.title": "Received from another app",
+	"add.incoming.lead": "Check what was shared, choose the space, then send it. Nothing is added until you do.",
+	"add.incoming.submit": "Send",
+	"add.incoming.ignore": "Ignore",
+	"add.incoming.empty": "Give a link, a text or at least one file.",
+	"add.incoming.text": "Shared text",
+	"add.incoming.sentText": "Text added, pending compilation.",
+	"add.incoming.walled": "{host} needs a login: Cortex will not be able to read the page. Copy the post's text in the original app and paste it in the text field, then send.",
+	"add.incoming.unreadable": "This file could not be read.",
+	"add.incoming.skipped": "Left out (10 files and 25 MB each at most): {names}"
 }

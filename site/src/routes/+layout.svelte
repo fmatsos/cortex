@@ -36,7 +36,9 @@
 	import SpaceSwitcher from "#lib/components/space-switcher.svelte";
 	import SpaceContext from "#lib/components/space-context.svelte";
 	import { spaces } from "#lib/spaces.svelte.js";
-	import { isNativeApp, takeFirstLaunch } from "#lib/server-url.js";
+	import { isNativeApp, serverBase, takeFirstLaunch } from "#lib/server-url.js";
+	import { listenForShares } from "#lib/incoming-share.js";
+	import { incomingShare } from "#lib/incoming-share.svelte.js";
 
 	let { children } = $props();
 	// what the account page can do with a saved conversation (resume in the panel, export) and journey (export): before its first render
@@ -60,6 +62,8 @@
 		document.documentElement.dataset.hydrated = "";
 		native = isNativeApp();
 		if (takeFirstLaunch()) void goto(toRoute("/server"));
+		// a share from another Android app (cold start included) opens the Add page, where it waits to be sent; with no instance chosen yet the server page comes first and the share stays pending
+		listenForShares((raw) => { if (incomingShare.receive(raw) && serverBase()) void goto(toRoute("/add")); });
 		theme.init(); lang.init(); search.init(); assistant.probe(); const stop = favs.init(); void account.init().then(() => spaces.load());
 		fetch(resolve("/footer.json")).then((r) => (r.ok ? r.json() : undefined)).then((v: Footer | undefined) => { f = v; }, () => {});
 		return stop;

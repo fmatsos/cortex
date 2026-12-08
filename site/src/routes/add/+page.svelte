@@ -4,9 +4,11 @@
 	import CapabilityNotice from "#lib/components/capability-notice.svelte";
 	import { StatePanel } from "#lib/components/ui/state-panel/index.js";
 	import * as Tabs from "#lib/components/ui/tabs/index.js";
+	import IncomingShare from "#lib/components/add/incoming-share.svelte";
 	import NoteForm from "#lib/components/add/note-form.svelte";
 	import ResourceForm from "#lib/components/add/resource-form.svelte";
 	import { compatible } from "#lib/destination.js";
+	import { incomingShare } from "#lib/incoming-share.svelte.js";
 	import { toRoute } from "#lib/links.js";
 	import { returnHref } from "#lib/return-href.js";
 	import { search } from "#lib/search-state.svelte.js";
@@ -24,6 +26,8 @@
 	const hasNote = $derived(takesIn("notes")), hasResource = $derived(takesIn("resources"));
 	// the tab shown is one of those some space takes (a resources-only space has no Note tab)
 	$effect(() => { if ((tab === "note" && !hasNote && hasResource) || (tab === "resource" && !hasResource && hasNote)) tab = hasNote ? "note" : "resource"; });
+	// What another app shared to the mobile app (see incoming-share.ts) is a panel above the tabs, its own state: it never touches the drafts of the forms below.
+	// Signed out, the share waits (this page shows the sign-in notice instead) until the visitor is in.
 	// where "Back to the search" leads: the page the visitor came from when it said so (`back=`), else the search (with the last one made in this visit)
 	const back = $derived(returnHref({ back: page.url.searchParams.get("back"), searchPage: toRoute("/search"), q: search.validated, context: search.context }));
 </script>
@@ -43,6 +47,9 @@
 	{:else if !hasNote && !hasResource}
 		<CapabilityNotice kind="read-only" title={t("add.readOnly.title")}>{t("add.readOnly.text")}</CapabilityNotice>
 	{:else}
+		{#if incomingShare.current}
+			{#key incomingShare.current.id}<IncomingShare share={incomingShare.current} returnTo={back} />{/key}
+		{/if}
 		<Tabs.Root bind:value={tab}>
 			<Tabs.List variant="line" aria-label={t("add.tabs.label")}>
 				{#if hasNote}<Tabs.Trigger value="note">{t("add.tab.note")}</Tabs.Trigger>{/if}

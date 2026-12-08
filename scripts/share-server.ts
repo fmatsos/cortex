@@ -110,7 +110,7 @@ async function flush() {
   if (sent) s.textContent = "Envoyé ✓ (" + sent + ")";
 }
 // sites whose pages need a login: the link alone gives nothing, so the post's text is asked for instead
-const WALLED = /(^|\\.)(facebook\\.com|fb\\.watch|reddit\\.com|redd\\.it|instagram\\.com|threads\\.net|x\\.com|twitter\\.com)$/;
+const WALLED = /(^|\\.)(facebook\\.com|fb\\.watch|reddit\\.com|redd\\.it|instagram\\.com|threads\\.net|x\\.com|twitter\\.com|linkedin\\.com)$/;
 // the bookmarklet carries a long text in the fragment (never sent to the server), a share from Android in the query
 const p = new URLSearchParams(location.hash.slice(1) || location.search);
 let title = "";
