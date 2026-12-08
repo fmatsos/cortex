@@ -4,6 +4,7 @@
 	import SpaceBadges from "#lib/components/space-badges.svelte";
 	import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
 	import { toRoute } from "#lib/links.js";
+	import { isNativeApp, setAppSpace } from "#lib/server-url.js";
 	import { search } from "#lib/search-state.svelte.js";
 	import { labelOf, spaces } from "#lib/spaces.svelte.js";
 	import { t } from "#lib/i18n/index.js";
@@ -21,6 +22,9 @@
 	let filterEl = $state<HTMLInputElement | null>(null);
 	const filtered = $derived(filter.trim() ? spaces.list.filter((s) => `${labelOf(s)} ${s.name}`.toLowerCase().includes(filter.trim().toLowerCase())) : spaces.list);
 	const query = $derived(search.q.trim());
+	// in the app the bundled site is the same whatever the space: the choice is kept (cortex:space) and the app starts again from the page asked for
+	const native = isNativeApp();
+	const switchTo = (name: string, url = toRoute("/")) => { setAppSpace(name); location.assign(url); };
 	const people = (name: string) => { const d = detailOf(name); return !d ? "" : d.visibility === "open" ? t("spaces.people.open") : t("spaces.people.members", { count: d.members.length }); };
 </script>
 
@@ -52,7 +56,7 @@
 				{@const d = detailOf(space.name)}
 				<div role="none" class="flex items-stretch">
 				<!-- another space is another static site (its own base path): a full page load, never client-side routing -->
-				<DropdownMenu.Item href="/s/{space.name}/" data-sveltekit-reload aria-current={space.name === here.name ? "true" : undefined} title={labelOf(space)}
+				<DropdownMenu.Item href={native ? undefined : `/s/${space.name}/`} onSelect={native ? () => switchTo(space.name) : undefined} data-sveltekit-reload aria-current={space.name === here.name ? "true" : undefined} title={labelOf(space)}
 					class="h-auto w-auto min-w-0 flex-1 items-start gap-3 border-l-[3px] py-2.5 {space.name === here.name ? 'border-l-primary bg-accent text-accent-foreground' : 'border-l-transparent'}">
 					<Icon name={(space.content.length ? space.content : (d?.content ?? [])).includes("notes") ? "journal" : "space"} size={20} class="mt-0.5 shrink-0" />
 					<span class="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -67,7 +71,7 @@
 				</DropdownMenu.Item>
 				{#if query}
 					<!-- the same search, run in that space: a full load of its own search page (another space is another site) -->
-					<DropdownMenu.Item href="/s/{space.name}/search/?q={encodeURIComponent(query)}" data-sveltekit-reload aria-label={t("spaces.searchHere.label", { q: query, title: labelOf(space) })} title={t("spaces.searchHere.label", { q: query, title: labelOf(space) })}
+					<DropdownMenu.Item href={native ? undefined : `/s/${space.name}/search/?q=${encodeURIComponent(query)}`} onSelect={native ? () => switchTo(space.name, `${toRoute("/search")}?q=${encodeURIComponent(query)}`) : undefined} data-sveltekit-reload aria-label={t("spaces.searchHere.label", { q: query, title: labelOf(space) })} title={t("spaces.searchHere.label", { q: query, title: labelOf(space) })}
 						class="h-auto w-auto shrink-0 flex-col justify-center gap-1 px-2.5 text-xs"><Icon name="search" size={16} />{t("spaces.searchHere")}</DropdownMenu.Item>
 				{/if}
 				</div>

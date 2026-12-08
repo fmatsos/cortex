@@ -8,12 +8,14 @@ export const APP_API = 1;
 const KEY = "cortex:server";
 /** The app's session token (see app-auth.ts); here only so that changing the instance can drop it. */
 export const TOKEN_KEY = "cortex:token";
+/** The space the app reads on a multi-space instance (the pathname of the bundled site never says it: see `spacePrefix` of space.ts). Belongs to the instance, like the token. */
+export const SPACE_KEY = "cortex:space";
 const ASKED = "cortex:server-asked";
 const APP_ORIGINS = ["https://localhost", "capacitor://localhost"];
 
 /** Are we in the mobile app? */
 export const isNativeApp = (): boolean =>
-	typeof window !== "undefined" && (!!(window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() || APP_ORIGINS.includes(location.origin));
+	typeof window !== "undefined" && (!!(window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() || (typeof location !== "undefined" && APP_ORIGINS.includes(location.origin)));
 
 /** An instance URL as it is kept: `http(s)` only, no trailing slash, nothing after the path; "" when it is none. */
 export function normalizeServerUrl(input: string): string {
@@ -33,10 +35,19 @@ export function serverBase(): string {
 export function setServerBase(url: string): string {
 	const base = normalizeServerUrl(url);
 	try {
-		if (base !== normalizeServerUrl(localStorage.getItem(KEY) ?? "")) localStorage.removeItem(TOKEN_KEY);
+		if (base !== normalizeServerUrl(localStorage.getItem(KEY) ?? "")) { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(SPACE_KEY); }
 		if (base) localStorage.setItem(KEY, base); else localStorage.removeItem(KEY);
 	} catch { /* storage unavailable: the choice lasts until the next launch only */ }
 	return base;
+}
+
+/** The space kept for the instance of the app ("" on the web, and in the app when none: a single-space instance, `/api/site` at its root). */
+export function appSpace(): string {
+	if (!serverBase()) return "";
+	try { return /^[a-z0-9][a-z0-9-]{0,39}$/.test(localStorage.getItem(SPACE_KEY) ?? "") ? localStorage.getItem(SPACE_KEY)! : ""; } catch { return ""; }
+}
+export function setAppSpace(name: string) {
+	try { if (name) localStorage.setItem(SPACE_KEY, name); else localStorage.removeItem(SPACE_KEY); } catch { /* storage unavailable: the choice lasts until the next launch only */ }
 }
 
 /** True once, at the first launch of the app that has no instance yet: the layout (mounted once per launch) then opens the server page. Remembered (`cortex:server-asked`) so a visitor who leaves it is not sent back; without storage nothing can be remembered, nor an instance saved. */

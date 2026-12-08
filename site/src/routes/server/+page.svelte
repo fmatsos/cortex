@@ -12,6 +12,7 @@
 	import { resetServerSearch } from "#lib/server-search.js";
 	import { spaces } from "#lib/spaces.svelte.js";
 	import { API, siteSource } from "#lib/data/source.js";
+	import { ensureAppSpace } from "#lib/app-space.js";
 	import { reloadNeeded } from "#lib/runtime-meta.js";
 	import { APP_API, checkInstance, isNativeApp, normalizeServerUrl, serverBase, setServerBase } from "#lib/server-url.js";
 	import { t } from "#lib/i18n/index.js";
@@ -34,6 +35,7 @@
 			current = setServerBase(base); url = current; message = t("server.ok", { url: current, version: r.version }); // another instance drops the session token (setServerBase)
 			// what the launch read from the bundled origin (before any instance existed) is read again from this one, no reload
 			assistant.reset(); buildStatus.restart(); compile.reset(); resetServerSearch();
+			await ensureAppSpace(); // the space this instance is read in (a multi-space one: not the bundle's address)
 			await account.load(); // sign-in methods
 			void spaces.load();
 			saved = true;

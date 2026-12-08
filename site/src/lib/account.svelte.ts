@@ -3,6 +3,7 @@ import { goto, replaceState } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
 import { api, ApiError } from "./api";
+import { ensureAppSpace } from "./app-space";
 import { apiHeaders, clearToken, listenForSignIn, signIn, type SignInResult } from "./app-auth";
 import { favs } from "./favs.svelte";
 import { lang } from "./lang.svelte";
@@ -124,7 +125,9 @@ class Account {
 		if (!r.ok) { this.notice = r.error; return; }
 		this.notice = null;
 		try { this.me = asMe(await api("/api/me")); } catch (e) { if (e instanceof ApiError && e.status === 401) this.expire(); }
-		if (this.me) { void this.startSync(); void spaces.load(); }
+		if (!this.me) return;
+		if (await ensureAppSpace()) { location.assign(resolve("/")); return; } // another space is read: its home, from the start
+		void this.startSync(); void spaces.load();
 	}
 
 	async signOut() {

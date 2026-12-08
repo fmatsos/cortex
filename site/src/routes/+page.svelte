@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount } from "svelte";
+	import { Button } from "#lib/components/ui/button/index.js";
+	import { StatePanel } from "#lib/components/ui/state-panel/index.js";
 	import Icon from "#lib/components/icon.svelte";
 	import CortexMark from "#lib/components/cortex-mark.svelte";
 	import CortexWordmark from "#lib/components/cortex-wordmark.svelte";
@@ -57,6 +59,19 @@
 </script>
 
 <svelte:head><title>{t("home.title")}</title></svelte:head>
+
+{#if data.locked}
+	<!-- the app, on an instance of private spaces, signed out: no space to read yet (app-space.ts) -->
+	<section aria-labelledby="h-home" class="mx-auto max-w-2xl pt-2 pb-6 sm:pt-8">
+		<h1 id="h-home" class="sr-only">{t("home.title")}</h1>
+		<StatePanel tone="empty" icon="sign-in" title={t("home.locked.title")}>
+			{t("home.locked.text")}
+			{#snippet actions()}
+				<Button href={toRoute("/account")}><Icon name="sign-in" size={16} />{t("home.locked.action")}</Button>
+			{/snippet}
+		</StatePanel>
+	</section>
+{:else}
 
 <!-- search is the entry point: a large field, examples that give results, recent searches -->
 <section aria-labelledby="h-home" class="mx-auto max-w-3xl pt-2 pb-6 sm:pt-8">
@@ -218,4 +233,5 @@
 	</section>
 {/if}
 </div>
+{/if}
 {/if}

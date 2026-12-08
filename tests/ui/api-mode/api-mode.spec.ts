@@ -141,3 +141,63 @@ test("a visited page reopens offline by deep link", async ({ page, context }) =>
   await expect(h1(page)).toHaveText("Alpha concept");
   await context.setOffline(false);
 });
+
+// The mobile app on a multi-space instance: the bundled site has no `/s/<name>` in its address, so the space is chosen from `/api/spaces`
+// (app-space.ts). The page is served by the single-space server above, made to look like the app (Capacitor, instance = this origin, a token) and
+// like a multi-space instance: `/api/site` at the root answers 404 and `/s/<name>/api/site/*` the real data.
+test.describe("app on a multi-space instance", () => {
+  const spaces = [{ name: "veille", title: "Veille", read_only: false, content: ["resources"] }, { name: "work", title: "Work", read_only: false, content: ["resources"] }];
+  let asked: string[];
+  test.use({ serviceWorkers: "block" }); // the worker's own requests would bypass the mocked routes
+  test.beforeEach(async ({ page }) => {
+    asked = [];
+    await page.addInitScript((url) => {
+      (window as unknown as { Capacitor: unknown }).Capacitor = { isNativePlatform: () => true, Plugins: {} };
+      localStorage.setItem("cortex:server", url);
+      localStorage.setItem("cortex:token", "t");
+      localStorage.setItem("cortex:server-asked", "1");
+    }, base);
+    const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
+    await page.route(`${base}/api/spaces`, (r) => r.fulfill(json({ spaces, canCreate: false, default: "work" })));
+    await page.route(`${base}/api/auth/methods`, (r) => r.fulfill(json({ providers: [{ id: "g", label: "G" }] })));
+    await page.route(`${base}/api/me`, (r) => r.fulfill(json({ id: "u", name: "Fr" })));
+    await page.route(/\/api\/me\/state$/, (r) => r.fulfill(json({})));
+    await page.route(`${base}/api/site/**`, (r) => { asked.push(`root ${new URL(r.request().url()).pathname}`); return r.fulfill(json({ error: "Not found" }, 404)); });
+    await page.route(`${base}/s/*/api/site/**`, async (r) => {
+      const u = new URL(r.request().url());
+      asked.push(u.pathname);
+      const resp = await r.fetch({ url: base + u.pathname.replace(/^\/s\/[^/]+/, "") + u.search });
+      await r.fulfill({ response: resp });
+    });
+  });
+
+  test("the home reads the default space, never the root /api/site; the switcher changes the space", async ({ page }) => {
+    await page.goto(`${base}/`);
+    await expect(page.locator("main")).toContainText("Alpha concept");
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((p) => p.startsWith("/s/work/api/site/")), asked.join("\n")).toBe(true);
+    expect(await page.evaluate(() => localStorage.getItem("cortex:space"))).toBe("work");
+
+    asked = [];
+    await page.getByRole("button", { name: /Work/ }).first().click();
+    await page.getByRole("menuitem", { name: /Veille/ }).first().click();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("cortex:space"))).toBe("veille");
+    await expect(page.locator("main")).toContainText("Alpha concept");
+    await expect.poll(() => asked.some((p) => p.startsWith("/s/veille/api/site/home"))).toBe(true);
+    expect(asked.some((p) => p.startsWith("root "))).toBe(false);
+  });
+
+  test("a single-space instance keeps the root /api/site; signed out of a private one the home asks to sign in", async ({ page }) => {
+    await page.route(`${base}/api/spaces`, (r) => r.fulfill({ status: 404, body: "Not found" }));
+    await page.unroute(`${base}/api/site/**`);
+    await page.goto(`${base}/`);
+    await expect(page.locator("main")).toContainText("Alpha concept");
+    expect(await page.evaluate(() => localStorage.getItem("cortex:space"))).toBeNull();
+
+    await page.route(`${base}/api/spaces`, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ spaces: [], canCreate: false, default: null }) }));
+    await page.route(`${base}/api/site/**`, (r) => r.fulfill({ status: 404, body: "Not found" }));
+    await page.goto(`${base}/`);
+    await expect(page.getByText("Sign in to read this instance")).toBeVisible();
+    await expect(page.getByText(/Error 500|Erreur 500/)).toHaveCount(0);
+  });
+});
