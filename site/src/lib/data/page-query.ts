@@ -1,3 +1,4 @@
+import type { GraphData } from "#lib/types.js";
 import { pageText, type PagesResult } from "./shapes.js";
 
 /** Parts of a page that the wiki route reads: all of them, `md` included (Copy the Markdown, journey export). About 8 KB more per page than the default of `pages/<id>`. */
@@ -80,4 +81,27 @@ export async function pagesText(get: Get, ids: readonly string[]): Promise<Pages
 		}
 	}
 	return out;
+}
+
+const AREA_MAX = 2000; // SITE_LIMITS.area.max of src/site-api.ts
+
+/**
+ * The `GraphData` of `graph.json` from the live API: `graph/overview` and one `graph/area` over its frame, the highest-degree nodes first.
+ * A node whose community the overview left out (beyond its 300 largest) gets a community row of its own, made from its nodes and the continent of its
+ * cell, so `createGraph` shifts it with its continent instead of leaving it behind; the row has no representatives and takes its id as label.
+ * `truncated`: the area held more than the 2 000 it is allowed to return.
+ */
+export async function graphVia(get: Get): Promise<{ data: GraphData; truncated: boolean }> {
+	const ov = ok(await get("graph/overview"), "site api graph/overview"), f = ov.frame;
+	const area = ok(await get(`graph/area?x0=${f.x0}&y0=${f.y0}&x1=${f.x1}&y1=${f.y1}&limit=${AREA_MAX}&include=description,tags`), "site api graph/area");
+	const cells = new Map<string, { id: string; points: number[] }[]>(), continentOf = new Map<string, string>();
+	for (const c of area.cells as { id: string; continent: string; points: number[] }[]) (cells.get(c.continent) ?? cells.set(c.continent, []).get(c.continent)!).push({ id: c.id, points: c.points });
+	for (const c of area.cells as { id: string; continent: string }[]) continentOf.set(c.id, c.continent);
+	const communities = [...ov.communities as GraphData["communities"]], known = new Set(communities.map((c) => c.id)), left = new Map<string, GraphData["nodes"]>();
+	for (const n of area.nodes as GraphData["nodes"]) if (!known.has(n.community)) (left.get(n.community) ?? left.set(n.community, []).get(n.community)!).push(n);
+	for (const [id, nodes] of left) {
+		const mean = (k: "x" | "y") => nodes.reduce((sum, n) => sum + n[k], 0) / nodes.length;
+		communities.push({ id, label: id, size: nodes.length, representatives: [], x: mean("x"), y: mean("y"), continent: continentOf.get(nodes[0]!.id) ?? "", color: 0 });
+	}
+	return { data: { nodes: area.nodes, links: area.links, communities, continents: (ov.continents as GraphData["continents"]).map((c) => ({ ...c, cells: cells.get(c.id) ?? [] })) }, truncated: area.truncated === true };
 }

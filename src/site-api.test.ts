@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { changesOf } from "../site/src/lib/changes";
+import { graphVia, type Get } from "../site/src/lib/data/page-query";
 import { logSearch } from "../site/src/lib/data/log-search";
 import { toPathNav } from "../site/src/lib/paths";
 import { reviewQueue } from "../site/src/lib/review-queue";
@@ -416,6 +417,20 @@ test("graph: the endpoints rebuild graph.json (nodes, links with mutual, communi
   }
 });
 
+const via = (a: { get: (path: string) => { status: number; body: any } }): Get => async (p) => a.get(p);
+
+test("graphVia (the http source): the same GraphData as graph.json on the fixture and the generated wiki, not truncated", async () => {
+  for (const a of [fx, big]) {
+    const { data, truncated } = await graphVia(via(a)), want = a.model.graph;
+    expect(truncated).toBe(false);
+    sameSet(data.nodes, want.nodes.map((n) => ({ ...n, tags: uniq(n.tags) })));
+    sameSet(data.links, want.links, (l) => `${l.source}\t${l.target}`);
+    sameSet(data.communities, want.communities);
+    sameSet(data.continents.map((c) => ({ ...c, cells: [...c.cells].sort(byId) })), want.continents.map((c) => ({ ...c, cells: [...c.cells].sort(byId) })));
+  }
+  await expect(graphVia(async () => ({ status: 500, body: {} }))).rejects.toThrow("graph/overview 500");
+});
+
 test("graph/overview: continents with borders and no cells, communities by size, hubs by degree with the links among them", () => {
   const { status, body } = big.get("graph/overview"), g = big.model.graph;
   expect(status).toBe(200);
@@ -525,5 +540,12 @@ test("graph/area at 2 000 nodes: the cut keeps the top `limit` by degree (then i
     expect(bytes(whole)).toBeLessThan(2 * 1024 * 1024);
     expect(get("graph/overview").body.frame).toEqual({ x0: 0.5, y0: 0.25, x1: Math.max(...nodes.map((n) => n.x)), y1: Math.max(...nodes.map((n) => n.y)) });
     expect(bytes(get("graph/overview").body)).toBeLessThan(250 * 1024);
+    // the http source over 2 600 nodes: the 2 000 most linked, `truncated`, and every community a node names has a row on a continent that exists (what createGraph needs)
+    const { data, truncated } = await graphVia(async (p) => get(p));
+    expect(truncated).toBe(true);
+    expect(data.nodes).toHaveLength(2000);
+    const continents = new Set(data.continents.map((c) => c.id)), rows = new Map(data.communities.map((c) => [c.id, c]));
+    expect(data.nodes.every((n) => continents.has(rows.get(n.community)?.continent ?? ""))).toBe(true);
+    expect(data.continents.reduce((sum, c) => sum + c.cells.length, 0)).toBe(2000);
   } finally { opened.db.close(); }
 }, 60_000);

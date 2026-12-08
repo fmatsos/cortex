@@ -182,6 +182,7 @@
 	"graph.list.help": "« Cite » : pages vers lesquelles elle fait un lien ; « Cité par » : pages qui font un lien vers elle. Un nom de page lié mène à sa fiche dans cette liste.",
 	"graph.list.label": "Liste des pages et de leurs relations",
 	"graph.listView": "Vue liste",
+	"graph.truncated": "Graphe limité aux 2 000 pages les plus liées.",
 	"graph.loading": "Chargement du graphe…",
 	"graph.noRelated": "Aucune page liée (avec les filtres actuels).",
 	"graph.notInGraph": "Cette page n'est pas dans le graphe.",

@@ -46,4 +46,10 @@ export const staticSource: SiteSource = {
 		}
 		return out;
 	},
+	// `graph.json`, the whole graph written by the export (no API in a static host)
+	async graph(f) {
+		const res = await f(resolve("/graph.json"));
+		if (!res.ok) throw new Error(`HTTP ${res.status}`);
+		return { data: await res.json(), truncated: false };
+	},
 };

@@ -182,6 +182,7 @@
 	"graph.list.help": "“Cites”: pages it links to; “Cited by”: pages that link to it. A related page name leads to its entry in this list.",
 	"graph.list.label": "List of the pages and their relations",
 	"graph.listView": "List view",
+	"graph.truncated": "Graph limited to the 2,000 most linked pages.",
 	"graph.loading": "Loading the graph…",
 	"graph.noRelated": "No related page (with the current filters).",
 	"graph.notInGraph": "This page is not in the graph.",

@@ -1,4 +1,3 @@
-import { resolve } from "$app/paths";
 import { account } from "./account.svelte";
 import { ApiError } from "./api";
 import { siteSource } from "./data/source";
@@ -40,9 +39,7 @@ export async function saveJourney(route: readonly string[], link: SavedLink | nu
 // ---- export -----------------------------------------------------------------------------------------------------------
 
 export const fetchGraph = async (): Promise<GraphData> => {
-	const res = await fetch(resolve("/graph.json"));
-	if (!res.ok) throw new Error(`HTTP ${res.status}`);
-	return (await res.json()) as GraphData;
+	return (await siteSource().graph(fetch)).data;
 };
 
 /**

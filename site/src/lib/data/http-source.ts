@@ -1,7 +1,7 @@
 import { apiHeaders } from "#lib/app-auth.js";
 import { apiCredentials } from "#lib/server-url.js";
 import { spaceApi } from "#lib/space.js";
-import { PAGE_INCLUDE, drain, pagesText, drainMaintenance, pageEndpoint, siteEndpoint, WHOLE, type Get } from "./page-query.js";
+import { PAGE_INCLUDE, drain, graphVia, pagesText, drainMaintenance, pageEndpoint, siteEndpoint, WHOLE, type Get } from "./page-query.js";
 import { changesOf, HOME_LOG, homeOf, logOf, maintenanceOf, pathOf, pathsOf, reviewOf, tagsOf } from "./shapes.js";
 import type { Fetch, SiteSource } from "./source.js";
 
@@ -37,4 +37,7 @@ export const httpSource: SiteSource = {
 		return homeOf(home.body, log.body);
 	},
 	pages: (ids, f) => pagesText(getter(f), ids),
+	// ponytail: one `graph/area` over the whole frame, so at most 2 000 nodes (the highest-degree ones) and the links among them. Upgrade path: viewport
+	// streaming per continent (step 4c); continents are repacked with other shifts, so a screen rectangle is not one rectangle of the export frame: ask per continent.
+	graph: (f) => graphVia(getter(f)),
 };

@@ -1,7 +1,7 @@
 import type { Change } from "#lib/changes.js";
 import type { MaintenanceData, PathData } from "#lib/paths.js";
 import type { ReviewItem } from "#lib/review-queue.js";
-import type { LogEntryData, PageData } from "#lib/types.js";
+import type { GraphData, LogEntryData, PageData } from "#lib/types.js";
 import { httpSource } from "./http-source.js";
 import type { HomeData, PagesResult, PathSummary, TagCount } from "./shapes.js";
 import { staticSource } from "./static-source.js";
@@ -28,6 +28,8 @@ export interface SiteSource {
 	home(f: Fetch): Promise<HomeData>;
 	/** The text of pages (`pages?ids=&include=md`): `missing` are not in the wiki, `failed` could not be read (the network). */
 	pages(ids: readonly string[], f: Fetch): Promise<PagesResult>;
+	/** The whole graph, as `graph.json` has it; `truncated`: the API held more pages than it gives (the highest-degree ones are in). */
+	graph(f: Fetch): Promise<{ data: GraphData; truncated: boolean }>;
 }
 
 declare const __SITE_MODE__: "static" | "api" | undefined; // `cortex export --data static|api` (vite.config.ts); undefined outside a build
