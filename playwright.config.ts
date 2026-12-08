@@ -13,7 +13,9 @@ export default defineConfig({
   outputDir: "./.playwright/results",
   use: { channel: "chrome", trace: "retain-on-failure" },
   projects: [
-    { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
-    { name: "mobile", use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
+    { name: "desktop", testIgnore: "**/api-mode/**", use: { viewport: { width: 1440, height: 900 } } },
+    { name: "mobile", testIgnore: "**/api-mode/**", use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
+    // a real `cortex serve --data api` (the spec starts it): `bunx playwright test --project api`
+    { name: "api", testMatch: "**/api-mode/*.spec.ts", use: { viewport: { width: 1440, height: 900 } } },
   ],
 });
