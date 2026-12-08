@@ -253,3 +253,17 @@ test("/api/status: HEAD is a 204 probe, other methods 405, both uncached", async
   expect(post.status).toBe(405);
   expect(post.headers.get("cache-control")).toBe("no-store");
 });
+
+test("an api build made for another base is not a complete one (its shell holds absolute paths); a static one, or an unmarked base, is", () => {
+  const w = wiki(), dir = join(w.root, ".cortex/serve/a");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "index.html"), "x");
+  markComplete(dir, "api", "");
+  expect(completedAt(dir, "")).toBeGreaterThan(0);
+  expect(completedAt(dir, "/s/veille")).toBeUndefined();
+  expect(completedAt(dir)).toBeGreaterThan(0);
+  markComplete(dir, "static", "");
+  expect(completedAt(dir, "/s/veille")).toBeGreaterThan(0);
+  writeFileSync(`${dir}.done`, JSON.stringify({ at: new Date().toISOString() })); // a marker of an earlier version
+  expect(completedAt(dir, "/s/veille")).toBeGreaterThan(0);
+});

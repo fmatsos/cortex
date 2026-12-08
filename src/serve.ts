@@ -253,15 +253,19 @@ export function fileFor(dir: string, pathname: string): string | undefined {
  * failed) is never served.
  */
 export const markerOf = (dir: string) => `${dir}.done`;
-export function markComplete(dir: string) {
+export function markComplete(dir: string, data?: "static" | "api", base = "") {
   const tmp = `${markerOf(dir)}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ at: new Date().toISOString() }));
+  writeFileSync(tmp, JSON.stringify({ at: new Date().toISOString(), data, base }));
   renameSync(tmp, markerOf(dir)); // atomic: the marker is whole or absent
 }
-/** When a complete build ended (ms since the epoch), undefined when the folder is not a complete one. */
-export function completedAt(dir: string): number | undefined {
+/**
+ * When a complete build ended (ms since the epoch), undefined when the folder is not a complete one. With `base` (the mount of the site,
+ * "" or `/s/<name>`): an api build made for another base is not one, its shell holds absolute paths (a static build has relative ones).
+ */
+export function completedAt(dir: string, base?: string): number | undefined {
   try {
-    const at = Date.parse(JSON.parse(readFileSync(markerOf(dir), "utf8")).at);
+    const m = JSON.parse(readFileSync(markerOf(dir), "utf8")), at = Date.parse(m.at);
+    if (base !== undefined && m.data === "api" && (m.base ?? "") !== base) return undefined;
     return Number.isFinite(at) && existsSync(join(dir, "index.html")) ? at : undefined;
   } catch { return undefined; }
 }
@@ -330,7 +334,7 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
   const dirs = [join(root, ".cortex/serve/a"), join(root, ".cortex/serve/b")];
   const settleMs = o.settleMs ?? 300, exportCmd = o.exportCmd ?? exportArgv, embeddings = o.embeddings ?? refresh;
   // the newest complete build of a previous run is served at once; the other folder is where the next build goes
-  const done = dirs.map((d) => completedAt(d)), previous = done[0] === undefined && done[1] === undefined ? undefined : (done[1] ?? -1) > (done[0] ?? -1) ? 1 : 0;
+  const done = dirs.map((d) => completedAt(d, base)), previous = done[0] === undefined && done[1] === undefined ? undefined : (done[1] ?? -1) > (done[0] ?? -1) ? 1 : 0;
   let current: string | undefined = previous === undefined ? undefined : dirs[previous], next = previous === undefined ? 0 : 1 - previous;
   const siteDb = siteDbReader(join(root, ".cortex/site.db")); // written by the export (renamed into place): read-only here, reopened when its file is replaced
 
@@ -358,7 +362,7 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
             // one export at a time for the whole process: every space's export writes `site/` under one lock, so the others wait their turn
             await exports(() => (stopped ? undefined : runChild(root, exportCmd(root, out, o.data), (c) => (exporter = c), base ? { CORTEX_SITE_BASE: base } : {})));
             if (!existsSync(join(out, "index.html"))) throw new Error("the export wrote no index.html");
-            markComplete(out);
+            markComplete(out, o.data, base);
             current = out; next = 1 - next;
             siteDb.get(); // the export renamed a new site.db into place before it ended: take it now (a request would, at its first call)
             last = { at: new Date().toISOString(), ok: true, ms: Math.round(performance.now() - t0) }; // with the swap: "not building" is only seen once the new site is served
