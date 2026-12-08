@@ -1,7 +1,6 @@
-import { statSync } from "node:fs";
 import pkg from "../package.json";
 import { siteApi } from "./site-api";
-import { openSiteDb, type SiteDbOpen } from "./site-db";
+import { openSiteDb, siteDbKey, type SiteDbOpen } from "./site-db";
 
 /**
  * `GET /api/site/*` of `cortex serve`: the HTTP side of src/site-api.ts. Everything here is synchronous after the checks, so a handle
@@ -15,25 +14,24 @@ const RETIRE_MS = 30_000;
 const RETRY_AFTER = "10";
 
 /**
- * The read-only handle of `file` (`<space>/.cortex/site.db`), reopened when the file was replaced: its inode differs (an export renames a new file onto
+ * The read-only handle of `file` (`<space>/.cortex/site.db`), reopened when the file was replaced: its identity (inode, mtime, size) differs (an export renames a new file onto
  * it, from `serve`'s own child or from outside, the CI). `get()` is cheap enough for every request (one `stat`); serve also calls it right after
  * a rebuild's swap. A missing file, another application's file and another schema version give undefined: the API answers 503 until the export that
  * writes the right one has ended. Never writes, never migrates.
  */
 export function siteDbReader(file: string) {
-  let cur: Open | undefined, failed: number | undefined;
+  let cur: Open | undefined, failed: string | undefined;
   const retire = (o: Open | undefined) => { if (o) setTimeout(() => { try { o.db.close(); } catch { /* already closed */ } }, RETIRE_MS).unref(); };
-  const inode = () => { try { return statSync(file).ino; } catch { return undefined; } };
   return {
     get(): Open | undefined {
-      const ino = inode();
-      if (ino === undefined) { retire(cur); cur = undefined; failed = undefined; return undefined; }
-      if (cur && cur.ino === ino) return cur;
-      if (!cur && failed === ino) return undefined; // this very file was refused already: not opened again for every request
+      const key = siteDbKey(file);
+      if (key === undefined) { retire(cur); cur = undefined; failed = undefined; return undefined; }
+      if (cur && cur.key === key) return cur;
+      if (!cur && failed === key) return undefined; // this very file was refused already: not opened again for every request
       const r = openSiteDb(file);
       retire(cur);
       cur = r.ok ? r : undefined;
-      failed = r.ok ? undefined : ino;
+      failed = r.ok ? undefined : key;
       return cur;
     },
     close() { try { cur?.db.close(); } catch { /* already closed */ } cur = undefined; },

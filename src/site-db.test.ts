@@ -146,7 +146,7 @@ test("site.db: publish replaces the file atomically, a reader keeps the one it o
   expect(meta(reader.db).build_id).toBe(first.buildId);
   const next = openSiteDb(file);
   expect(next).toMatchObject({ ok: true, buildId: second.buildId });
-  expect(next.ok && next.ino).not.toBe(reader.ino); // a reader notices the swap by the inode
+  expect(next.ok && next.key).not.toBe(reader.key); // a reader notices the swap by the file identity
   reader.db.close(); if (next.ok) next.db.close();
 });
 

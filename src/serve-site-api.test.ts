@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json";
@@ -247,6 +247,22 @@ test("the reader keeps a handle usable for a request that took it before the swa
   expect(b).not.toBe(a);
   expect((a.db.query("SELECT count(*) AS n FROM pages").get() as { n: number }).n).toBe(305); // the old handle still answers (closed a while later)
   expect((b.db.query("SELECT count(*) AS n FROM pages").get() as { n: number }).n).toBe(305);
+  reader.close();
+});
+
+test("the reader reopens a file rewritten in place (same inode, as when a filesystem reuses one), and a refused file replaced in place", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "cortex-siteapi-ino-")), "site.db");
+  writeFileSync(file, "not a database, at all");
+  const reader = siteDbReader(file);
+  expect(reader.get()).toBeUndefined(); // refused, and remembered
+  const ino = statSync(file).ino;
+  writeFileSync(file, readFileSync(source)); // same inode, other size and mtime
+  expect(statSync(file).ino).toBe(ino);
+  const a = reader.get()!;
+  expect(a.buildId).toBe(sourceBuild);
+  writeFileSync(file, readFileSync(other));
+  expect(statSync(file).ino).toBe(ino);
+  expect(reader.get()!.buildId).toBe(otherBuild);
   reader.close();
 });
 

@@ -199,8 +199,11 @@ export function writeSiteDb(file: string, m: SiteDbModel): { tmp: string; buildI
 /** Puts the written file in place: one rename, atomic on a POSIX file system. A reader keeps the old file until it reopens. */
 export const publishSiteDb = (tmp: string, file: string) => renameSync(tmp, file);
 
+/** Identity of the file on disk: an inode alone can be reused by the next file created after a delete (it happens on CI runners), so the mtime and size count too. */
+export const siteDbKey = (file: string) => { try { const s = statSync(file); return `${s.dev}:${s.ino}:${s.mtimeMs}:${s.size}`; } catch { return undefined; } };
+
 export type SiteDbOpen =
-  | { ok: true; db: Database; buildId: string; ino: number }
+  | { ok: true; db: Database; buildId: string; key: string }
   /** `missing`: no file; `invalid`: not SQLite or another application's file; `version`: `user_version` is not `SITE_DB_VERSION` (`found`). */
   | { ok: false; error: "missing" | "invalid" | "version"; found?: number };
 
@@ -216,7 +219,7 @@ export function openSiteDb(file: string): SiteDbOpen {
     if (found !== SITE_DB_VERSION) { db.close(); return { ok: false, error: "version", found }; }
     const buildId = (db.query("SELECT value FROM meta WHERE key = 'build_id'").get() as { value: string } | null)?.value;
     if (!buildId) { db.close(); return { ok: false, error: "invalid" }; }
-    return { ok: true, db, buildId, ino: statSync(file).ino };
+    return { ok: true, db, buildId, key: siteDbKey(file)! };
   } catch {
     try { db?.close(); } catch { /* not opened */ }
     return { ok: false, error: "invalid" };
