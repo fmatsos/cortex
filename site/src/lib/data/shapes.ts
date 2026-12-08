@@ -58,6 +58,6 @@ export const facetsBody = (b: Body): ApiFacets => ({
 	ignored: Array.isArray(b.ignored) && b.ignored.length > 0, tagsTotal: b.tagsTotal,
 });
 
-/** `suggest`: the filters as the palette offers them, and the titles as cards (the palette shows type and title; the page cards are fetched by the caller). */
-export type ApiSuggest = { filters: FilterSuggestion[]; titles: { id: string; title: string; type: string }[] };
-export const suggestBody = (b: Body): ApiSuggest => ({ filters: b.filters, titles: b.titles });
+/** `suggest`: the filters as the palette offers them, the vocabulary terms completing the last word (a server before v0.28.0 has none), and the titles as cards (the palette shows type and title; the page cards are fetched by the caller). */
+export type ApiSuggest = { filters: FilterSuggestion[]; terms: string[]; titles: { id: string; title: string; type: string }[] };
+export const suggestBody = (b: Body): ApiSuggest => ({ filters: b.filters, terms: b.terms ?? [], titles: b.titles });

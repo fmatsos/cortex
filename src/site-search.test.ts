@@ -141,9 +141,14 @@ test("facets: is:fav is the browser's (ignored, said so), free words are word st
   expect(big.get("facets").body.tags.slice(0, 2)).toEqual(cut.tags);
 });
 
-/** `suggest` of the local engine without `terms` and without the operator hints (the client's). */
-const localSuggest = (w: Wiki, q: string) => { const s = suggest(w.engine, q, () => false); return { filters: s.filters, titles: s.titles.map((d) => ({ id: d.id, title: d.title, type: d.type })) }; };
-const suggestOf = (w: Wiki, q: string): { filters: any[]; titles: any[] } => { const { status, body } = w.get(`suggest?q=${encodeURIComponent(q)}`); expect(status, q).toBe(200); const { build, ignored, ...s } = body; return s; };
+/** `suggest` of the local engine without the operator hints (the client's). */
+const localSuggest = (w: Wiki, q: string) => { const s = suggest(w.engine, q, () => false); return { filters: s.filters, terms: s.terms, titles: s.titles.map((d) => ({ id: d.id, title: d.title, type: d.type })) }; };
+const suggestOf = (w: Wiki, q: string): { filters: any[]; terms: string[]; titles: any[] } => {
+  const { status, body } = w.get(`suggest?q=${encodeURIComponent(q)}`);
+  expect(status, q).toBe(200);
+  const { build, ignored, ...s } = body;
+  return s;
+};
 
 test("suggest equals the local engine's for the values of # type: status: is: and for the titles by word prefix", () => {
   const queries: [Wiki, string[]][] = [
@@ -159,14 +164,28 @@ test("suggest equals the local engine's for the values of # type: status: is: an
   expect(suggestOf(big, "page").titles).toHaveLength(SITE_LIMITS.suggest.titles);
 });
 
-test("suggest: is:fav ignored and never offered, English spellings in the inserts, the values the space does not use are not offered, no terms", async () => {
+test("suggest: the vocabulary terms are the local engine's (prefix of the last word, most frequent first, 4 at most), accented, one letter, a typo before, no match", () => {
+  const queries: [Wiki, string[]][] = [
+    [mini, ["c", "ch", "cha", "chat", "CHÂ", "ca", "can", "canapé", "canape", "a", "l", "le", "le ch", "le chat ch", "chat ", "zzz", "zz", "zzz cha", "cha zzz", "-cha", "#pet cha", "chat (lasagnes OR cro", "p", "pa", "é", "ê"]],
+    [fx, ["a", "al", "alp", "alpha", "alpha b", "z", "zeb", "zebr", "delt", "xx", "alpha zeb", "c"]],
+    [big, ["1", "11", "p", "pa", "page", "page l", "t", "li", "links to p", "al", "same t", "q"]],
+  ];
+  for (const [w, list] of queries) for (const q of list) expect([q, suggestOf(w, q).terms]).toEqual([q, localSuggest(w, q).terms]);
+  // not vacuous: terms come back, at most SITE_LIMITS.suggest.terms of them, in the vocabulary's order, and none after a word the vocabulary does not know
+  expect(suggestOf(mini, "ch").terms.length).toBeGreaterThan(0);
+  expect(suggestOf(big, "1").terms).toHaveLength(SITE_LIMITS.suggest.terms);
+  expect(suggestOf(mini, "zzz cha").terms).toEqual([]);
+  expect(suggestOf(mini, "chat").terms.every((t) => t !== "chat")).toBe(true); // the typed word itself is not offered
+  expect(suggestOf(mini, "chat ")).toEqual({ filters: [], terms: [], titles: [] });
+});
+
+test("suggest: is:fav ignored and never offered, English spellings in the inserts, the values the space does not use are not offered", async () => {
   expect(mini.get(`suggest?q=${encodeURIComponent("is:fav is:")}`).body).toMatchObject({ ignored: ["is:fav"] });
   expect(suggestOf(mini, "is:").filters.map((f: { label: string }) => f.label)).not.toContain("is:fav");
   expect(mini.get("suggest?q=statut%3A").body.filters.map((f: { insert: string }) => f.insert)).toEqual(["status:stable ", "status:draft "]);
-  expect(mini.get("suggest?q=type%3Asyn%20").body).toMatchObject({ filters: [], titles: [] });
+  expect(mini.get("suggest?q=type%3Asyn%20").body).toMatchObject({ filters: [], terms: [], titles: [] });
   expect(mini.get("suggest?q=est%3Aver").body.filters.map((f: { label: string }) => f.label)).toEqual(["is:verified"]);
-  expect(mini.get("suggest?q=cha").body).not.toHaveProperty("terms");
-  expect(mini.get("suggest").body).toMatchObject({ filters: [], titles: [] }); // no q: nothing to complete (the operator hints are the client's)
+  expect(mini.get("suggest").body).toMatchObject({ filters: [], terms: [], titles: [] }); // no q: nothing to complete (the operator hints are the client's)
   // without the review and draft notions their values are not offered
   const bare = miniWiki();
   roots.push(bare);
@@ -185,7 +204,7 @@ test("limits and errors of facets and suggest: q length, limit, methods are the 
   expect(mini.get(`facets?q=${"x".repeat(LIMITS.searchQueryChars)}`).status).toBe(200);
   expect(mini.get("facets/x").status).toBe(404);
   expect(mini.get("suggest/x").status).toBe(404);
-  expect(mini.get("meta").body.limits).toMatchObject({ facets: { tags: { default: 200, max: 1000 } }, suggest: { titles: 4, values: 8 }, query: { chars: LIMITS.searchQueryChars } });
+  expect(mini.get("meta").body.limits).toMatchObject({ facets: { tags: { default: 200, max: 1000 } }, suggest: { titles: 4, values: 8, terms: 4 }, query: { chars: LIMITS.searchQueryChars } });
   for (const path of ["facets", "suggest", "facets?q=%23pet", "suggest?q=cha"]) expect(mini.get(path).body.build).toBe(mini.build);
   // an unbalanced or odd query is a query, not an error
   for (const q of ["(", ")", '"', "-", "a OR", "|", "\\", "[", "*", "-(", "#"]) {

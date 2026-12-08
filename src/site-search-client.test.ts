@@ -79,7 +79,7 @@ test("cardsVia: the cards are the engine's docs without the text, in id order, t
   expect(await cardsVia(fx.get, [])).toEqual([]);
 });
 
-test("facetsBody keeps the engine's counters (fav is the browser's, said by ignored) and suggestBody the filters and titles", async () => {
+test("facetsBody keeps the engine's counters (fav is the browser's, said by ignored) and suggestBody the filters, terms and titles", async () => {
   const f = facetsBody((await fx.get(`facets?q=${encodeURIComponent("#alpha")}`)).body);
   const local = facetCounts(fx.engine, "#alpha", () => false);
   expect(f.facets).toEqual({ ...local, flags: { ...local.flags, fav: 0 } });
@@ -91,6 +91,9 @@ test("facetsBody keeps the engine's counters (fav is the browser's, said by igno
   const t = suggestBody((await fx.get(`suggest?q=alp`)).body);
   expect(t.titles.map((x) => x.id)).toEqual(suggest(fx.engine, "alp", () => false).titles.map((x) => x.id));
   expect(t.titles.length).toBeGreaterThan(0);
+  expect(t.terms).toEqual(suggest(fx.engine, "alp", () => false).terms); // the vocabulary completion, as the palette shows the engine's
+  expect(t.terms.length).toBeGreaterThan(0);
+  expect(suggestBody({ filters: [], titles: [] }).terms).toEqual([]); // a server before v0.28.0 has none
 });
 
 test("the is:fav rule: operators only lists the favourites that pass them, by title, as the engine did; anything else goes to the server", async () => {

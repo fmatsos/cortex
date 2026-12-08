@@ -4,7 +4,7 @@ import { changesOf } from "../site/src/lib/changes";
 import { fold } from "../site/src/lib/fold";
 import type { MaintenanceData, PathData } from "../site/src/lib/paths";
 import { reviewQueue } from "../site/src/lib/review-queue";
-import type { GraphData, SiteData } from "../site/src/lib/types";
+import type { GraphData, SearchIndex, SiteData } from "../site/src/lib/types";
 import { sha256 } from "./lib";
 import "./sqlite-lib"; // before any Database: it chooses the SQLite library
 
@@ -14,8 +14,8 @@ import "./sqlite-lib"; // before any Database: it chooses the SQLite library
  * serializers), and replaced by renaming, never updated: a reader never sees a half-written file. Disposable.
  */
 
-/** `PRAGMA user_version`. Bump on an incompatible change; adding a nullable column or a table the reader tests for does not. */
-export const SITE_DB_VERSION = 1;
+/** `PRAGMA user_version`. Bump on an incompatible change; adding a nullable column or a table the reader tests for does not. 2: the `terms` table (vocabulary completion, v0.28.0). */
+export const SITE_DB_VERSION = 2;
 /** `PRAGMA application_id`: "CXSI", so another SQLite file is not taken for this one. */
 export const SITE_DB_APP_ID = 0x43585349;
 /** Fixed, not the SQLite default of the day (which has changed before): the file layout does not depend on the library. */
@@ -24,7 +24,7 @@ const PAGE_SIZE = 4096;
 export const GRAPH_CELL = 100;
 
 /** What `exportSite` already builds. `generatedAt` is the export date; `space` the space name (a multi-space instance only). */
-export type SiteDbModel = { data: SiteData; graph: GraphData; paths: PathData[]; maintenance: MaintenanceData; generatedAt: Date; space?: string };
+export type SiteDbModel = { data: SiteData; graph: GraphData; paths: PathData[]; maintenance: MaintenanceData; generatedAt: Date; space?: string; /** `search-index.json`'s `vocab` (the completion words, most frequent first): all `terms` needs of the search index. */ search: Pick<SearchIndex, "vocab"> };
 
 const SCHEMA = [
   "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID",
@@ -67,10 +67,12 @@ const SCHEMA = [
   `CREATE TABLE continents (id TEXT PRIMARY KEY, label TEXT NOT NULL, size INTEGER NOT NULL, x REAL NOT NULL, y REAL NOT NULL, w REAL NOT NULL, h REAL NOT NULL,
     borders TEXT NOT NULL) WITHOUT ROWID`,
   "CREATE TABLE cells (page_id TEXT PRIMARY KEY, continent TEXT NOT NULL, points TEXT NOT NULL) WITHOUT ROWID",
+  // the autocomplete vocabulary of search-index.json (its `vocab`, not the inverted index's words): `rank` is the word's place in it (frequency, then alphabetical), the engine's order of completion
+  "CREATE TABLE terms (term TEXT PRIMARY KEY, rank INTEGER NOT NULL) WITHOUT ROWID",
 ];
 
 /** Tables in the order their rows are hashed and written (the order is part of `content_hash`). */
-const TABLES = ["pages", "page_body", "page_sources", "related", "links", "tags", "page_tags", "log", "log_pages", "log_sources", "paths", "maintenance_items", "graph_nodes", "communities", "continents", "cells"];
+const TABLES = ["pages", "page_body", "page_sources", "related", "links", "tags", "page_tags", "log", "log_pages", "log_sources", "paths", "maintenance_items", "graph_nodes", "communities", "continents", "cells", "terms"];
 
 type Value = string | number | null;
 type Row = Record<string, Value | undefined>;
@@ -164,6 +166,7 @@ export function writeSiteDb(file: string, m: SiteDbModel): { tmp: string; buildI
       rows.continents.push({ id: c.id, label: c.label, size: c.size, x: c.x, y: c.y, w: c.w, h: c.h, borders: json(c.borders) });
       for (const cell of c.cells) rows.cells.push({ page_id: cell.id, continent: c.id, points: json(cell.points) });
     }
+    m.search.vocab.forEach((term, rank) => rows.terms.push({ term, rank }));
     const meta: Record<string, string> = {
       schema: String(SITE_DB_VERSION), locale: data.locale, content_lang: data.contentLang, features: json(data.features), content: json(data.content),
       // counts of the footer; `links` = graph.links (a mutual pair counts once, as build.json), the `links` table holds both directions

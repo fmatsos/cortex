@@ -25,7 +25,7 @@ export const SITE_LIMITS = {
   pages: { default: 50, max: 200 }, ids: { max: 200, withBody: 20 }, revs: { default: 1000, max: 5000 }, tags: { default: 500, max: 1000 },
   log: { default: 50, max: 200 }, changes: { default: 100, max: 300 }, review: { default: 100, max: 500 }, maintenance: { default: 50, max: 200 },
   neighbourhood: { default: 150, max: 500 }, area: { default: 500, max: 2000 }, nodes: { max: 200 }, overview: { communities: 300, hubs: 200 },
-  facets: { tags: { default: 200, max: 1000 } }, suggest: { titles: 4, values: 8 }, query: { chars: LIMITS.searchQueryChars },
+  facets: { tags: { default: 200, max: 1000 } }, suggest: { titles: 4, values: 8, terms: 4 }, query: { chars: LIMITS.searchQueryChars },
 } as const;
 
 /** What a request is answered with when it is wrong: `{ error, code, build }` (plus `extra`). */
@@ -506,13 +506,26 @@ function facets(db: Database, sp: URLSearchParams, ctx: SiteApiCtx) {
 const typed = (key: "tag" | "type" | "status" | "is", value: string) => (key === "tag" ? (/[\s"]/.test(value) ? `tag:"${value.replace(/"/g, "")}"` : `#${value}`) : `${key}:${valueWord(key, value, "en")}`);
 
 /**
+ * The vocabulary completions of the engine's `suggest`, prefix only (no fuzzy words, the engine has none here either): the last word of `q` (folded) as the
+ * start of a word of `terms`, the first four by frequency (`rank`), the word itself left out, each behind the folded text that precedes it; none when a
+ * word before it starts no word of the vocabulary (a typo: the engine's fuzzy search takes care of it).
+ */
+function termsOf(db: Database, q: string): string[] {
+  const mm = fold(q).match(/^(.*?)([\p{L}\p{N}]+)$/u);
+  if (!mm) return [];
+  const [, pre, last] = mm, from = db.query("SELECT 1 FROM terms WHERE term >= ? AND term < ? || char(1114111) LIMIT 1");
+  if (!(pre!.match(/[\p{L}\p{N}]+/gu) ?? []).every((h) => from.get(h, h))) return [];
+  return all(db, "SELECT term FROM terms WHERE term >= ? AND term < ? || char(1114111) AND term <> ? ORDER BY rank LIMIT ?", last!, last!, last!, SITE_LIMITS.suggest.terms).map((r) => pre + r.term);
+}
+
+/**
  * `suggest` of the local engine for the last word of `q`: the values of `#`, `type:`, `status:` and `is:` with their page counts in the context of the rest of the input,
- * or the titles whose words start with the typed words and that pass the query's conditions. No `terms` (the vocabulary is not in `site.db`), no operator hints
+ * the titles whose words start with the typed words and that pass the query's conditions, and `terms`. No operator hints
  * (static and in the site language: the client's), no `is:fav` value.
  */
 function suggest(db: Database, sp: URLSearchParams, ctx: SiteApiCtx) {
   const { q, parsed, removed } = queryOf(sp), { docs, features } = siteDocs(db, ctx.build);
-  const out = (filters: unknown[], titles: unknown[] = []) => ({ filters, titles, ...ignoredOf(removed) });
+  const out = (filters: unknown[], titles: unknown[] = [], terms: string[] = []) => ({ filters, terms, titles, ...ignoredOf(removed) });
   const m = q.match(/(^|\s)(-?\(*)(\S*)$/);
   if (!m) return out([]); // empty, or the query ends with a space: nothing to complete
   const cut = m.index! + m[1].length, head = q.slice(0, cut) + m[2], t = fold(m[3]);
@@ -538,14 +551,16 @@ function suggest(db: Database, sp: URLSearchParams, ctx: SiteApiCtx) {
       : [...reviewed, ["partial", (d: Doc) => !!d.partial] as const].filter(([v]) => starts(v)).map(([v, f]) => [v, `${typed("is", v)} `, n(f)]);
     return out(values(all, "").filter((f) => f.count !== 0)); // a value with no page would lead to a dead end
   }
-  if (/^[a-z]+:/.test(t) || t.startsWith('"') || !parsed.words.length || !/[\p{L}\p{N}]$/u.test(fold(q))) return out([]);
+  if (/^[a-z]+:/.test(t) || t.startsWith('"')) return out([]);
+  const terms = termsOf(db, q);
+  if (!parsed.words.length || !/[\p{L}\p{N}]$/u.test(fold(q))) return out([], [], terms);
   const hay = needsText(parsed) ? undefined : "", titles: { id: string; title: string; type: string }[] = [];
   for (const d of docs) {
     if (titles.length >= SITE_LIMITS.suggest.titles) break;
     const words = tokens(d.title);
     if (parsed.words.every((x) => words.some((w) => w.startsWith(x))) && matches(d, parsed, noFav, hay)) titles.push({ id: d.id, title: d.title, type: d.type });
   }
-  return out([], titles);
+  return out([], titles, terms);
 }
 
 /** `/api/site/<endpoint>` of `url` answered from `db`. Never throws for a request: a wrong one is a 400, 404 or 409 body. */

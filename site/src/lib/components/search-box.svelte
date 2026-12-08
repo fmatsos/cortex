@@ -39,7 +39,7 @@
 	// pages found by meaning (`cortex serve` only): added after the local pages, once typing pauses; null for the query they answer
 	let semantic = $state<{ q: string; rows: Row[] }>();
 	// api mode: the server's suggestions for the input they answer (no local index)
-	let suggestion = $state<{ q: string; filters: FilterSuggestion[]; titles: SearchDoc[] }>();
+	let suggestion = $state<{ q: string; filters: FilterSuggestion[]; terms: string[]; titles: SearchDoc[] }>();
 	const layout = new PanelLayout();
 	const uid = $props.id(); // stable identifier: the prerendered HTML is identical on every export
 	const listId = `sb-${uid}`;
@@ -94,8 +94,8 @@
 		return () => { clearTimeout(id); ctl.abort(); };
 	});
 
-	// Api mode: filters and titles come from the server (`suggest`), once typing pauses; a stale answer is never shown (it is for another input).
-	// No vocabulary terms (they are not in site.db). Offline or failing: the palette keeps what it has.
+	// Api mode: filters, vocabulary terms and titles come from the server (`suggest`), once typing pauses; a stale answer is never shown (it is for another input).
+	// Offline or failing: the palette keeps what it has.
 	$effect(() => {
 		const q = value;
 		if (!API || !open || !q.trim() || q.length > 500) return;
@@ -103,7 +103,7 @@
 		const id = setTimeout(async () => {
 			try {
 				const s = await siteSource().suggest(q, fetch), titles = await cardsOf(s.titles.map((x) => x.id));
-				if (!stale) suggestion = { q, filters: s.filters, titles };
+				if (!stale) suggestion = { q, filters: s.filters, terms: s.terms, titles };
 			} catch { /* offline or failing server */ }
 		}, TYPING_MS);
 		return () => { clearTimeout(id); stale = true; };

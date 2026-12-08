@@ -7,6 +7,7 @@ import pkg from "../package.json";
 import { accountsFile, addSpaceMember, createInvite, createSession, openAccounts, randomToken, setSpace, sha256, upsertUser } from "./accounts";
 import { serve } from "./serve";
 import { siteDbReader } from "./site-api-route";
+import { SITE_DB_VERSION } from "./site-db";
 import { bigWiki, fixtureWiki, siteDbOf } from "./site-api-wiki";
 
 // `GET /api/site/*` of `cortex serve`: the mounting, the access check, ETag and 304, HEAD, compression, CORS, a missing or foreign site.db, a swap while serving.
@@ -185,7 +186,7 @@ test("a space with no site.db yet, or a file of another version or of another ap
   expect((await none.get("/")).status).toBe(200); // the site itself is served
 
   const retag = (pragma: string) => { const f = join(mkdtempSync(join(tmpdir(), "cortex-siteapi-bad-")), "site.db"); copyFileSync(source, f); const d = new Database(f); d.run(pragma); d.close(); return f; };
-  for (const [name, file] of [["another user_version", retag("PRAGMA user_version = 2")], ["another application", retag("PRAGMA application_id = 1")]] as const) {
+  for (const [name, file] of [["another user_version", retag(`PRAGMA user_version = ${SITE_DB_VERSION - 1}`)], ["another application", retag("PRAGMA application_id = 1")]] as const) {
     const bad = await start(single(), file);
     const res = await bad.get("/api/site/pages");
     expect([name, res.status, (await res.json()).code, res.headers.get("retry-after") !== null]).toEqual([name, 503, "building", true]);

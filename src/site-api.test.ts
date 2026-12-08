@@ -11,7 +11,7 @@ import { buildSiteData } from "./export";
 import { SITE_LIMITS, siteApi } from "./site-api";
 import { collator } from "./text";
 import { AT, bigWiki, fixtureWiki, siteDbOf } from "./site-api-wiki";
-import { openSiteDb, publishSiteDb, writeSiteDb } from "./site-db";
+import { openSiteDb, publishSiteDb, SITE_DB_VERSION, writeSiteDb } from "./site-db";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { GraphData } from "../site/src/lib/types";
@@ -64,7 +64,7 @@ const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id 
 test("meta: the contract, the build, the counts of the model and the limits", () => {
   const { status, body } = big.get("meta"), { data, graph, paths } = big.model;
   expect(status).toBe(200);
-  expect(body).toMatchObject({ build: big.build, site: 1, schema: 1, generatedAt: AT.toISOString(), space: null, locale: "en", contentLang: "en", features: { review: true, drafts: true }, content: ["resources"], limits: SITE_LIMITS });
+  expect(body).toMatchObject({ build: big.build, site: 1, schema: SITE_DB_VERSION, generatedAt: AT.toISOString(), space: null, locale: "en", contentLang: "en", features: { review: true, drafts: true }, content: ["resources"], limits: SITE_LIMITS });
   expect(body.counts).toMatchObject({ pages: data.pages.length, links: graph.links.length, tags: data.tags.length, log: data.log.length, paths: paths.length, verified: data.pages.filter((p) => p.verified).length });
   expect(Object.values(body.counts.byType).reduce((a: number, b) => a + (b as number), 0)).toBe(data.pages.length);
   expect(body.counts.byType).toMatchObject({ Concept: expect.any(Number), Entity: expect.any(Number), Synthesis: expect.any(Number), Source: 1 });

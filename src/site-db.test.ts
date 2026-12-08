@@ -58,16 +58,20 @@ test("site.db: one row per element of the model, application_id and user_version
     page_tags: data.pages.reduce((n, p) => n + new Set(p.tags).size, 0), log: data.log.length,
     log_pages: data.log.reduce((n, e) => n + e.pages.length, 0), log_sources: data.log.reduce((n, e) => n + e.sourceRefs.length, 0),
     paths: m.paths.length, maintenance_items: m.maintenance.orphans.length + m.maintenance.broken.length + m.maintenance.stale.length,
-    graph_nodes: graph.nodes.length, communities: graph.communities.length, continents: graph.continents.length, cells: graph.continents.reduce((n, c) => n + c.cells.length, 0),
+    graph_nodes: graph.nodes.length, communities: graph.communities.length, continents: graph.continents.length, cells: graph.continents.reduce((n, c) => n + c.cells.length, 0), terms: m.search.vocab.length,
   };
   for (const [t, n] of Object.entries(expected)) expect(count(db, t), t).toBe(n);
   expect(Object.keys(expected).sort()).toEqual(tables(db).filter((t) => t !== "meta")); // no table left untested
+  expect(SITE_DB_VERSION).toBe(2); // the `terms` table is a schema change
+  expect(expected.terms).toBeGreaterThan(0);
+  // the vocabulary in the engine's order: `rank` is the place in `search-index.json`'s `vocab`
+  expect((db.query("SELECT term FROM terms ORDER BY rank").all() as { term: string }[]).map((r) => r.term)).toEqual(m.search.vocab);
   expect(expected.paths).toBeGreaterThan(0);
   expect(expected.log_sources).toBeGreaterThan(0);
   expect(expected.maintenance_items).toBeGreaterThan(0); // the missing page cited by Delta
 
   const md = meta(db);
-  expect(md).toMatchObject({ schema: "1", pages: String(data.pages.length), links: String(graph.links.length), tags: String(data.tags.length), log: String(data.log.length), verified: "1", review: "1", locale: "en", build_id: buildId, content_hash: contentHash, generated_at: AT.toISOString(), graph_cell: "100" });
+  expect(md).toMatchObject({ schema: String(SITE_DB_VERSION), pages: String(data.pages.length), links: String(graph.links.length), tags: String(data.tags.length), log: String(data.log.length), verified: "1", review: "1", locale: "en", build_id: buildId, content_hash: contentHash, generated_at: AT.toISOString(), graph_cell: "100" });
   expect(md.build_id).toBe(md.content_hash!.slice(0, 16));
   expect(md.space).toBeUndefined(); // a legacy single wiki
 

@@ -453,7 +453,7 @@ export async function exportSite(root: string, out: string, say: (m: string) => 
   console.log = () => {}; // SvelteKit and the adapter are chatty (« npm run preview »…); errors go through console.error
   try {
     for (const f of readdirSync(dirname(siteDb))) if (f.startsWith("site.db.tmp-")) rmSync(join(dirname(siteDb), f), { force: true }); // an export killed before its catch ran (the build lock is ours)
-    writeSiteDb(siteDb, { data, graph, paths, maintenance: upkeep, generatedAt: at, space: spaceNameOf(root) }); // at tmpPathOf(siteDb), which the build is given
+    writeSiteDb(siteDb, { data, graph, paths, maintenance: upkeep, search, generatedAt: at, space: spaceNameOf(root) }); // at tmpPathOf(siteDb), which the build is given
     const { createBuilder } = await import("vite");
     rmSync(join(SITE_DIR, ".svelte-kit"), { recursive: true, force: true }); // no stale pieces from a previous export
     process.chdir(SITE_DIR); // SvelteKit resolves src/ and .svelte-kit from the current folder

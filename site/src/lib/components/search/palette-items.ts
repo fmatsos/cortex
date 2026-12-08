@@ -32,7 +32,7 @@ export type PaletteEnv = {
 	/** Pages found by meaning (`cortex serve` only), for the query they answer. In api mode, every page the server found: there is no local list. */
 	semantic?: { q: string; rows: Row[] };
 	/** Api mode (no local index): the server's `suggest` for the query it answers, its titles as pages. */
-	suggestion?: { q: string; filters: FilterSuggestion[]; titles: SearchDoc[] };
+	suggestion?: { q: string; filters: FilterSuggestion[]; terms: string[]; titles: SearchDoc[] };
 	setValue(v: string): void;
 	/** Focus back to the field, no option active. */
 	refocus(): void;
@@ -90,8 +90,8 @@ export function paletteItems(env: PaletteEnv): Item[] {
 	const askFirst = !!ask && questionLike(q);
 	if (ask && askFirst) out.push(ask);
 	if (!engine && !API) { if (ask && !askFirst) out.push(ask); return out; }
-	// api mode: the server's filters and titles (no vocabulary terms: they are not in site.db), once they come for this very input
-	const { filters, terms, titles } = engine ? suggest(engine, value, has) : { filters: suggestion?.q === value ? suggestion.filters : [], terms: [] as string[], titles: suggestion?.q === value ? suggestion.titles : [] };
+	// api mode: the server's filters, terms and titles, once they come for this very input
+	const { filters, terms, titles } = engine ? suggest(engine, value, has) : { filters: suggestion?.q === value ? suggestion.filters : [], terms: suggestion?.q === value ? suggestion.terms : [], titles: suggestion?.q === value ? suggestion.titles : [] };
 	out.push(...filters.map(filter));
 	for (const term of terms) out.push({ key: `t:${term}`, kind: "term", group: t("palette.terms"), icon: "search", html: esc(term), run: () => { env.setValue(term); env.refocus(); } });
 	const seen = new Set<string>();

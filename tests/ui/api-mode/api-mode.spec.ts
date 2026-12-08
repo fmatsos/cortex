@@ -90,6 +90,19 @@ test("search: free text, an operator, and the palette suggests", async ({ page }
   await expect.poll(() => api.some((p) => p.includes("suggest")), "suggest asked").toBe(true); // debounced
 });
 
+test("palette: a word prefix completes to a vocabulary term, from `suggest` (the engine's terms, in api mode)", async ({ page }) => {
+  const suggest: string[] = [];
+  page.on("request", (r) => { const u = new URL(r.url()); if (u.pathname === "/api/site/suggest") suggest.push(u.search); });
+  await page.goto(`${base}/`);
+  const field = page.getByRole("combobox").first();
+  await field.click();
+  await field.fill("alph");
+  await expect(page.getByRole("option", { name: "alpha", exact: true })).toBeVisible();
+  expect(suggest.some((q) => q.includes("q=alph")), "suggest asked").toBe(true);
+  await page.getByRole("option", { name: "alpha", exact: true }).click(); // choosing it completes the input
+  await expect(field).toHaveValue("alpha");
+});
+
 test("graph: the overview and the area are requested and the canvas is drawn", async ({ page }) => {
   const graph: string[] = [];
   page.on("request", (r) => { const u = new URL(r.url()); if (u.pathname.startsWith("/api/site/graph/")) graph.push(u.pathname); });
