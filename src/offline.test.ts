@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import {
 	cacheKey, cacheNames, cachePrefix, estimateBytes, formatBytes, isApiPath, isListMirrorPath, isMirrorPath, isTemporaryFailure, isContentPath, obsoleteCaches,
 	offlineFallbackHtml, oldestToEvict, percent, pool, staleImmutable, withTimeout, AVG_WIKI_FILE_BYTES,
-	diffManifests, manifestKey, manifestPath, parseManifest, isLazyAsset, keepCacheName, shellPaths,
+	diffManifests, isSiteApiPath, wikiPageId, manifestKey, manifestPath, parseManifest, isLazyAsset, keepCacheName, shellPaths,
 } from "../site/src/lib/offline";
 import { setLocale } from "../site/src/lib/i18n/index";
 
@@ -77,7 +77,7 @@ test("the shell is the hashed code and the static assets only: nothing that grow
 test("pages du wiki : seules elles et leurs données sont bornées, les listes et l'index jamais", () => {
 	expect(isContentPath("wiki/concepts/a/")).toBe(true);
 	expect(isContentPath("/api/site/pages/concepts/a.json")).toBe(true);
-	expect(isContentPath("api/site/pages/concepts/a")).toBe(false);
+	expect(isContentPath("api/site/pages/concepts/a?include=html,md")).toBe(true); // api mode: the live page is bounded like the mirror file
 	// the list mirror is a file of the site (the API's bypass lets it through) but not a wiki page: never evicted
 	for (const p of ["api/site/tags.json", "api/site/log.json", "api/site/changes.json", "api/site/review.json", "api/site/maintenance.json", "api/site/paths.json", "/api/site/paths/tour.json", "api/site/home.json"]) {
 		expect(isListMirrorPath(p), p).toBe(true);
@@ -179,4 +179,50 @@ test("comparer deux manifestes : ajoutés, modifiés, supprimés, identiques", (
 	// identical: nothing to download
 	expect(diffManifests(next, { ...next })).toEqual({ added: [], changed: [], removed: [], same: Object.keys(next).sort() });
 	expect(diffManifests(prev, {})).toEqual({ added: [], changed: [], removed: Object.keys(prev).sort(), same: [] });
+});
+
+test("api mode: the live /api/site that the site reads is kept as visited, the rest of /api/ is still the network's", () => {
+	for (const scope of [ROOT, SUB]) {
+		const u = (p: string) => `${scope}${p}`;
+		for (const p of [
+			"api/site/pages/concepts/a?include=html,md,toc", "api/site/pages/a/b/c", "api/site/home", "api/site/meta", "api/site/tags?limit=1000", "api/site/log?limit=12", "api/site/changes?limit=300",
+			"api/site/review?limit=500", "api/site/maintenance?limit=200", "api/site/maintenance/orphans?limit=200", "api/site/paths", "api/site/paths/tour", "api/site/graph/overview", "api/site/graph/area?x0=0",
+		]) {
+			expect(isSiteApiPath(u(p), scope), p).toBe(true);
+			expect(isApiPath(u(p), scope, true), p).toBe(false); // api mode: answered by the service worker
+			expect(isApiPath(u(p), scope), p).toBe(true); // static mode: nothing changes
+		}
+		// not kept: the lists of ids (cards, journey), the sync manifest, the search side, the assistant, the account, the other spaces
+		for (const p of [
+			"api/site/pages?ids=a,b", "api/site/pages", "api/site/revs?limit=1", "api/site/facets?q=a", "api/site/suggest?q=a", "api/site/graph/nodes?ids=a", "api/site/graph/neighbourhood?id=a",
+			"api/search?q=a", "api/ask", "api/me", "api/auth/login/github", "api/spaces", "api/sync", "api/status", "api/site/homes", "api/site/",
+		]) {
+			expect(isSiteApiPath(u(p), scope), p).toBe(false);
+			expect(isApiPath(u(p), scope, true), p).toBe(true);
+		}
+	}
+	expect(isSiteApiPath(`${SUB}api/site/home`, ROOT)).toBe(false); // another scope's path is not this scope's
+});
+
+test("api mode: the query is part of the cache key of the live API, not of a page", () => {
+	expect(cacheKey(`${ROOT}api/site/log?limit=12#x`, true)).toBe(`${ROOT}api/site/log?limit=12`);
+	expect(cacheKey(`${ROOT}api/site/log?limit=200`, true)).not.toBe(cacheKey(`${ROOT}api/site/log?limit=12`, true));
+	expect(cacheKey(`${ROOT}search/?q=a`)).toBe(`${ROOT}search/`);
+});
+
+test("api mode: the revs of the last sync against the revs now say what to fetch and what to remove", () => {
+	const kept = { "concepts/a": "r1", "concepts/b": "r1", "concepts/gone": "r1" };
+	const now = { "concepts/a": "r1", "concepts/b": "r2", "concepts/new": "r1" };
+	const { added, changed, removed, same } = diffManifests(kept, now);
+	expect([...added, ...changed]).toEqual(["concepts/new", "concepts/b"]);
+	expect(removed).toEqual(["concepts/gone"]);
+	expect(same).toEqual(["concepts/a"]);
+	expect(diffManifests(undefined, now).added).toEqual(Object.keys(now).sort()); // never synced: all of it
+});
+
+test("api mode: a document path is a wiki page, or not", () => {
+	expect(wikiPageId("wiki/concepts/a/")).toBe("concepts/a");
+	expect(wikiPageId("/wiki/concepts/a")).toBe("concepts/a");
+	expect(wikiPageId("wiki/%C3%A9t%C3%A9/")).toBe("été");
+	for (const p of ["", "tags/", "wiki/", "wikis/a/", "api/site/pages/a"]) expect(wikiPageId(p), p).toBeUndefined();
 });

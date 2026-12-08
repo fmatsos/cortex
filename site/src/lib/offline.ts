@@ -35,11 +35,12 @@ export function obsoleteCaches(existing: readonly string[], scope: string, versi
 
 /**
  * Cache key of a static document: without search parameters (`/search/?q=…` is the same page as `/search/`)
- * nor anchor. Immutable resources have none, the function is neutral to them.
+ * nor anchor. Immutable resources have none, the function is neutral to them. `query`: the search is part of the key (the live `/api/site`, where
+ * `log?limit=200` and `log?limit=12` are two answers).
  */
-export function cacheKey(href: string): string {
+export function cacheKey(href: string, query = false): string {
 	const u = new URL(href);
-	u.search = "";
+	if (!query) u.search = "";
 	u.hash = "";
 	return u.href;
 }
@@ -68,10 +69,30 @@ export function isListMirrorPath(path: string): boolean {
  * signed-out visitor would still read the previous user's `/api/me`, and the sign-in redirections would meet the offline page. The static mirror
  * (`isMirrorPath`, `isListMirrorPath`) is a file of the site, not the API: it is cached like the page it belongs to.
  */
-export function isApiPath(href: string, scope: string): boolean {
+export function isApiPath(href: string, scope: string, api = false): boolean {
 	const base = new URL(scope).pathname.replace(/\/?$/, "/"), path = new URL(href).pathname;
-	return path.startsWith(`${base}api/`) && !isMirrorPath(path.slice(base.length)) && !isListMirrorPath(path.slice(base.length));
+	return path.startsWith(`${base}api/`) && !isMirrorPath(path.slice(base.length)) && !isListMirrorPath(path.slice(base.length)) && !(api && isSiteApiPath(href, scope));
 }
+
+/**
+ * Api mode (`cortex export --data api`): the GET endpoints of the live `/api/site` the site reads, kept as visited like the mirror files of a static
+ * build: a wiki page, `home`, `meta`, the lists, the paths, the graph overview and area. Not `pages` itself (`?ids=`: cards and the journey, one answer per
+ * list of ids, unbounded), `revs` (the manifest of the sync, read fresh), `facets` and `suggest` (the search side, which is not offered offline in this mode).
+ * Everything else under `/api/` (`search`, `ask`, auth, account, spaces, sync, status) is never matched here.
+ */
+export function isSiteApiPath(href: string, scope: string): boolean {
+	const base = new URL(scope).pathname.replace(/\/?$/, "/"), path = new URL(href).pathname;
+	return path.startsWith(`${base}api/site/`) && /^api\/site\/(?:(?:home|meta|tags|log|changes|review|maintenance|paths)(?:\/.+)?|pages\/.+|graph\/(?:overview|area))$/.test(path.slice(base.length));
+}
+
+/** The page id of a wiki document path (`wiki/concepts/a/` is `concepts/a`), `undefined` for any other path. */
+export function wikiPageId(path: string): string | undefined {
+	const m = /^\/?wiki\/(.+?)\/?$/.exec(path);
+	try { return m ? decodeURIComponent(m[1]!) : undefined; } catch { return undefined; }
+}
+
+/** A wiki page of the live API (`api/site/pages/<id>?include=…`), manifest path (query allowed): what the bound of the runtime cache applies to in api mode. */
+export const isApiPage = (path: string): boolean => path.replace(/^\/+/, "").startsWith("api/site/pages/");
 
 /** Statuses for which a local copy is better than the response: temporary outages. 404 and 410 are real absences: never masked. */
 export function isTemporaryFailure(status: number): boolean {
@@ -97,7 +118,7 @@ export const isLazyAsset = (path: string) => /cascadia-code/.test(path);
  * they are never evicted to make room for more pages.
  */
 export function isContentPath(path: string): boolean {
-	return path.replace(/^\/+/, "").startsWith("wiki/") || isMirrorPath(path);
+	return path.replace(/^\/+/, "").startsWith("wiki/") || isMirrorPath(path) || isApiPage(path);
 }
 
 /** Name of the cache that holds the "keep the whole wiki offline" setting: not versioned, so it survives updates (and not under the wiki caches' prefix, so no cleanup removes it). */
