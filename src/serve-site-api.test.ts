@@ -380,3 +380,14 @@ test("api mode in a multi-space instance: the same under /s/<name>/, and a priva
   const member = await get("/s/mine/wiki/concepts/alpha/", ada.cookie);
   expect([member.status, await member.text()]).toEqual([200, "shell"]);
 });
+
+test("a legacy un-prefixed path leads to the default space in api mode by the same rule as the 200 (route known, page and path by existence); a static build only for a file", async () => {
+  process.env.SHELL_404 = "1";
+  const api = await start(instance(["veille"]), source, "api");
+  const to = async (path: string) => { const r = await api.get(path); return [r.status, r.headers.get("location")]; };
+  for (const p of ["/search/?q=a", "/tags/", "/wiki/concepts/alpha/", "/paths/learn-the-fixture/"]) expect(await to(p), p).toEqual([301, `/s/veille${p}`]);
+  for (const p of ["/wiki/concepts/absent/", "/paths/absent/", "/foo/", "/foo.png"]) expect((await to(p))[0], p).toBe(404);
+  const stat = await start(instance(["veille"]), source);
+  expect((await stat.get("/wiki/concepts/alpha/")).status).toBe(404); // no such file in this static build
+  expect((await stat.get("/index.html")).status).toBe(301); // a file: redirected as before
+});

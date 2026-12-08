@@ -315,6 +315,8 @@ type Site = {
   halt(): Promise<void>;
   /** The build folder served now (for the journal). */
   current(): string | undefined;
+  /** Whether the build served now has this path: a file, or in api mode a client route that the shell answers (`clientRoute`). */
+  has(pathname: string): boolean;
 };
 
 /** `base`: where the site is mounted (`/s/<space>` in a multi-space instance, "" otherwise), the export's `CORTEX_SITE_BASE`. */
@@ -489,6 +491,7 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
     // stopping the server stops the export child too (it holds site/.export.lock)
     stop() { stopped = true; exporter?.kill(); compiler?.kill(); siteDb.close(); },
     current: () => current,
+    has: (pathname) => !!current && (!!fileFor(current, pathname) || (o.data === "api" && existsSync(join(current, "404.html")) && clientRoute(pathname, siteDb.get()?.db))),
     async halt() { site.stop(); await exporter?.exited.catch(() => {}); await building?.catch(() => {}); await compiling?.catch(() => {}); },
     async fetch(req, srv, url) {
       if (url.pathname === "/api/verify") {
@@ -772,10 +775,10 @@ export async function serve(root: string, o: ServeOpts) {
     const def = await loadConfig(root).then((c) => c.default_space, () => undefined);
     return typeof def === "string" && sites.has(def) ? def : sites.size === 1 ? [...sites.keys()][0] : undefined;
   };
-  /** The default space, when the visitor may see it and its build has a file for this path (`/wiki/x/` is wiki/x/index.html); else undefined. */
+  /** The default space, when the visitor may see it and its build has this path: a file (`/wiki/x/` is wiki/x/index.html) or, in api mode, a client route; else undefined. */
   const legacyTarget = async (req: Request, url: URL) => {
-    const name = await defaultSpace(), built = name && sites.get(name)?.current();
-    return name && built && fileFor(built, url.pathname) && await may(name, req) ? name : undefined;
+    const name = await defaultSpace();
+    return name && sites.get(name)?.has(url.pathname) && await may(name, req) ? name : undefined;
   };
   /** The space `/` leads to: `default_space` if the visitor may see it, else the first they may. */
   const landing = async (names: string[]) => { const def = await loadConfig(root).then((c) => c.default_space, () => undefined); return def && names.includes(def) ? def : names[0]; };
