@@ -95,13 +95,18 @@ test("api mode: the wiki route is not prerendered and no mirror is written; the 
   expect(api).toContain("404.html"); // the shell that a deep link falls to
   expect(api).not.toContain("index.html"); // the home and the search route are not prerendered either (batch B): the shell answers them
   expect(api).not.toContain("search/index.html");
-  for (const f of ["graph.json", "search-index.json", "paths.json"]) expect(api).toContain(f); // not converted (yet): static files still
-  const converted = (f: string) => f.startsWith("api/") || f.startsWith("wiki/") || LISTS.some((r) => f.startsWith(`${r}/`)) || f === "index.html" || f.startsWith("search/") || f.startsWith("_app/");
+  for (const f of ["graph.json", "paths.json"]) expect(api).toContain(f); // not converted (yet): static files still
+  // step 5b: the api site searches through the server (`/api/search`, `facets`, `suggest`): no local index to list, precache or download
+  expect(api).not.toContain("search-index.json");
+  expect(stat).toContain("search-index.json");
+  const converted = (f: string) => f.startsWith("api/") || f.startsWith("wiki/") || LISTS.some((r) => f.startsWith(`${r}/`)) || f === "index.html" || f === "search-index.json" || f.startsWith("search/") || f.startsWith("_app/");
   expect(api.filter((f) => LISTS.some((r) => f.startsWith(`${r}/`)))).toEqual([]); // the list routes are not prerendered either
   expect(stat.filter((f) => !converted(f))).toEqual(api.filter((f) => !converted(f)));
   const sw = (o: string) => readFileSync(join(o, "service-worker.js"), "utf8");
   expect(sw(staticOut)).toContain("api/site/pages/concepts/alpha.json");
   expect(sw(apiOut)).not.toContain("api/site/pages/concepts/alpha.json");
+  expect(sw(staticOut)).toContain("search-index.json");
+  expect(sw(apiOut)).not.toContain("search-index.json"); // never in the offline manifest: "Download the whole wiki" cannot ask for it
   expect(existsSync(join(root, ".cortex/site.db"))).toBe(true); // written whatever the mode: serve reads it
 });
 

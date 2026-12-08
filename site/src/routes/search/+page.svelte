@@ -20,9 +20,12 @@
 	import { favs } from "#lib/favs.svelte.js";
 	import { fold } from "#lib/fold.js";
 	import { siteBase, toPage, toRoute } from "#lib/links.js";
-	import { activeValues, diagnose, IS_VALUES, localizeQuery, parseQuery, removeToken, token, valueWords, wantsFav, withPassage } from "#lib/query.js";
+	import { activeValues, diagnose, IS_VALUES, isEmpty, localizeQuery, parseQuery, removeToken, token, valueWords, wantsFav, withPassage } from "#lib/query.js";
 	import { type Engine, facetCounts, facetsOf, highlight, loadEngine, rank as localRank, search as run } from "#lib/search-client.js";
-	import { cachedHybrid, cachedJudged, hybrid, judged, probe, rows as serverRows, sections, worthAsking, type Hybrid, type Judged, type Row } from "#lib/server-search.js";
+	import { apiCounters, cachedHybrid, cachedJudged, favOnly, favRows, hybrid, judged, probe, rows as serverRows, rowsFrom, SERVER_LIMIT, sections, serverAsks, TYPING_MS, worthAsking, type Hybrid, type Judged, type Row } from "#lib/server-search.js";
+	import { API, siteSource } from "#lib/data/source.js";
+	import type { ApiFacets } from "#lib/data/shapes.js";
+	import { cardOf, cardsOf } from "#lib/page-cards.js";
 	import type { SearchDoc } from "#lib/types.js";
 	import { search } from "#lib/search-state.svelte.js";
 	import { typeIcon, typePlural } from "#lib/type-meta.js";
@@ -31,6 +34,8 @@
 	let { data } = $props();
 	const STEP = 50; // results displayed per slice
 	// prerendered page empty: the query (?q=) is only read in the browser; afterwards the shared state (search.q) is authoritative for the screen
+	// Api mode has no local index: `engine` stays unset, the results are the server's (`/api/search`) with their pages read by id, the counters are
+	// `facets`, the tags of the diagnosis are `tags`; `failed` is then "the server could not be reached" (offline).
 	let engine = $state<Engine>();
 	let failed = $state(false);
 	let ready = $state(false);
@@ -104,8 +109,15 @@
 	// results are the answer.
 	type Server = { q: string; res: Hybrid; phase: "judging" | "judged" | "plain"; judged?: Judged };
 	let server = $state<Server>();
-	const srv = $derived(server && server.q === text && engine ? server : undefined);
-	const srvRows = $derived(srv ? serverRows(engine!, parsed, srv.res, favs.has) : []);
+	// api mode: the last answer stays on screen, marked as loading, while the next one comes (a typing pause is a request, not an instant lookup)
+	const srv = $derived(API ? server : server && server.q === text && engine ? server : undefined);
+	// api mode: `is:fav` with operators only lists the favourites themselves (`favRows`); else the server's hits, their pages read by id, `is:fav` applied to them (`rowsFrom`)
+	const apiRows = $derived.by(() => {
+		if (!srv) return [];
+		if (favOnly(parsed)) return favRows(favs.ids.flatMap((id) => cardOf(id) ?? []), parsed, favs.has);
+		return rowsFrom((id) => { const doc = cardOf(id); return doc && { doc }; }, parsed, srv.res, favs.has);
+	});
+	const srvRows = $derived(API ? apiRows : srv ? serverRows(engine!, parsed, srv.res, favs.has) : []);
 	const onServer = $derived(!!srv && srvRows.length > 0);
 	const srvIds = $derived(new Set(srvRows.map((r) => r.doc.id)));
 	// the local matches the server's list does not hold: their exact total, and the slice displayed (`limit`)
@@ -114,9 +126,23 @@
 	const grouped = $derived(onServer && srv?.phase === "judged" ? sections(srvRows) : undefined);
 	const judging = $derived(!!srv && srv.phase === "judging");
 	const total = $derived(onServer ? srvRows.length + res.total : res.total);
+	// api mode: the server lists SERVER_LIMIT pages at most and `facets` knows how many match: "50 of 312 results". Only when the list is full: below that the
+	// two counts can differ (`facets` counts word starts, the hybrid search also finds by meaning) and the list is all there is.
+	// ponytail: ceiling of 50 pages, no "show more" (`/api/search` has no offset). Upgrade path: an `offset` parameter, the local rest-of-the-list slice becoming a page of it.
+	const cut = $derived(API && !stale && !!srv && srv.res.hits.length >= SERVER_LIMIT && !!facets && !apiFacets?.a.ignored && facets.total > srvRows.length);
 	const localFacets = $derived(engine ? facetCounts(engine, q, favs.has) : undefined);
+	// api mode: the server's counters for the query (`facets`), not computed over the 50 hits; `apiCounters` adds the browser's favourites (see there)
+	let apiFacets = $state<{ q: string; a: ApiFacets }>();
+	// api mode: the answer on screen is for an earlier query while the next one comes: the counter says "Searching…", the list is marked busy, no empty state
+	const stale = $derived(API && !!server && server.q !== text);
+	const loaded = $derived(API ? !!server && !stale : !!engine);
 	// the counters follow the displayed results (the server's rows and the rest); type and status, which a click replaces, keep the alternatives' counts while their operator is active
 	const facets = $derived.by(() => {
+		if (API) {
+			const a = apiFacets?.a;
+			if (!a) return undefined;
+			return apiCounters(a, srvRows.map((r) => r.doc), favs.has);
+		}
 		if (!engine || !onServer || !localFacets) return localFacets;
 		const f = facetsOf([...srvRows.map((r) => r.doc), ...restDocs], favs.has);
 		return { ...f, type: activeValues(parsed, "type").size ? localFacets.type : f.type, status: activeValues(parsed, "status").size ? localFacets.status : f.status };
@@ -169,14 +195,20 @@
 		if (w && results && (!a || a === document.body)) untrack(() => void restoreFocus(w));
 	});
 
-	const tagSet = $derived(engine ? new Set(engine.docs.flatMap((d) => d.tags.map(fold))) : undefined);
+	let apiTags = $state<Set<string>>();
+	const tagSet = $derived(API ? apiTags : engine ? new Set(engine.docs.flatMap((d) => d.tags.map(fold))) : undefined);
 	const issues = $derived(diagnose(parsed, tagSet));
 	const noFav = $derived(wantsFav(parsed) && !favs.ids.length);
 	const nOps = $derived(parsed.ops.length);
 	const urlOf = (query: string, c: SearchContext = search.context) => `${toRoute("/search")}${searchQuery(query, c)}`;
-	const titleOf = (id: string) => engine?.docs.find((d) => d.id === id)?.title ?? t("search.thePage");
+	const titleOf = (id: string) => (API ? cardOf(id) : engine?.docs.find((d) => d.id === id))?.title ?? t("search.thePage");
 
-	const load = () => { failed = false; loadEngine().then((e) => (engine = e), () => (failed = true)); };
+	let again = $state(0); // api mode: "retry" asks the server again
+	const load = () => {
+		failed = false;
+		if (API) { again++; void siteSource().tags(fetch).then((ts) => (apiTags = new Set(ts.map((x) => fold(x.tag)))), () => {}); return; }
+		loadEngine().then((e) => (engine = e), () => (failed = true));
+	};
 	onMount(load);
 	// Filters: on large screens they are always expanded (left column), on small screens in a collapsible block
 	onMount(() => {
@@ -208,6 +240,7 @@
 	// Changing the query cancels both (the cleanup aborts the requests, and an answer for another query is never displayed). The
 	// caches of server-search.ts answer a query seen again without asking twice.
 	$effect(() => {
+		if (API) return;
 		const v = search.validated.trim();
 		server = undefined;
 		otherOpen = moreOpen = undefined;
@@ -237,6 +270,52 @@
 		});
 		return () => ctl.abort();
 	});
+	// Api mode: no local list, so every pause in typing asks the server (the hybrid results, and the counters), and only a validated search is judged.
+	// `is:fav` with operators only asks nothing: the favourites' pages are read by id. The previous request is cancelled; a stale answer is never applied.
+	$effect(() => {
+		if (!API) return;
+		const v = search.q.trim(), validated = search.validated.trim() === v;
+		void [again, favOnly(untrack(() => parsed)) ? favs.ids.length : 0];
+		otherOpen = moreOpen = undefined;
+		const p = untrack(() => parsed);
+		if (!v) { server = undefined; failed = false; return; }
+		const ctl = new AbortController();
+		let done = false; // the judged (or final) answer is displayed: a late plain one must not replace it
+		const apply = async (res: Hybrid, phase: Server["phase"], j?: Judged, last = false) => {
+			await cardsOf(res.hits.map((h) => h.id));
+			if (ctl.signal.aborted || done) return;
+			server = { q: v, res, phase, judged: j };
+			failed = false;
+			done = last;
+		};
+		const id = setTimeout(() => void untrack(async () => {
+			try {
+				if (!serverAsks(p)) { await cardsOf(favs.ids); if (!ctl.signal.aborted) { server = { q: v, res: { hits: [], ignored: [] }, phase: "plain" }; failed = false; } return; }
+				const early = cachedHybrid(v), cached = validated ? cachedJudged(v) : undefined;
+				if (cached) { await apply(cached, cached.judged ? "judged" : "plain", cached, true); return; }
+				const hyb = (early ? Promise.resolve(early) : hybrid(v, ctl.signal)).then((r) => apply(r, validated ? "judging" : "plain"));
+				if (!validated) { await hyb; return; }
+				try {
+					const j = await judged(v, ctl.signal);
+					await apply(j, j.judged ? "judged" : "plain", j, true);
+				} catch {
+					// busy twice or a failing judge: the plain hybrid display, without a message (the network failing too: the error below)
+					await hyb;
+					done = true;
+					if (!ctl.signal.aborted && server?.q === v) server = { ...server, phase: "plain" };
+				}
+			} catch { if (!ctl.signal.aborted) failed = true; }
+		}), cachedHybrid(v) ? 0 : TYPING_MS);
+		return () => { clearTimeout(id); ctl.abort(); };
+	});
+	$effect(() => {
+		if (!API) return;
+		const v = search.q.trim();
+		void again;
+		let stale = false;
+		const id = setTimeout(() => siteSource().facets(v, fetch).then((a) => { if (!stale) apiFacets = { q: v, a }; }, () => { if (!stale) failed = true; }), TYPING_MS);
+		return () => { clearTimeout(id); stale = true; };
+	});
 	// typing and choosing where to look update the URL in place (without a history entry): the query and the scope, the one as much as the other
 	$effect(() => { void search.q; limit = STEP; });
 	$effect(() => {
@@ -250,7 +329,7 @@
 	// Announcement for screen readers: number of results (zero included), only at the end of typing
 	let announced = $state("");
 	$effect(() => {
-		const msg = !text ? "" : failed ? t("search.indexUnavailable") : !engine ? t("search.loadingIndex") : total ? `${t("search.results", { count: total })}.` : `${t("search.noResults")}.`;
+		const msg = !text ? "" : failed ? t(API ? "search.offline" : "search.indexUnavailable") : !loaded ? t(API ? "search.searching" : "search.loadingIndex") : total ? `${t("search.results", { count: total })}.` : `${t("search.noResults")}.`;
 		const id = setTimeout(() => (announced = msg), 500);
 		return () => clearTimeout(id);
 	});
@@ -326,7 +405,7 @@
 	<section aria-labelledby="pages-h" class="min-w-0">
 		<h2 id="pages-h" class="sr-only">{t("search.resultsLabel")}</h2>
 		<!-- visible counter (not announced on every keystroke); the announcement is in the status region below -->
-		<ResultsCounter {text} {failed} loaded={!!engine} {onServer} {total} shown={res.hits.length} matches={res.total} inWiki={facets?.total} onretry={load} />
+		<ResultsCounter {text} {failed} {loaded} onServer={onServer && !cut} {total} shown={cut ? srvRows.length : res.hits.length} matches={cut ? facets!.total : res.total} inWiki={facets?.total} onretry={load} />
 		<p class="sr-only" role="status">{announced}</p>
 		<!-- the judge's ranking: polite and discreet, never a blocking state; the region stays in the page so that its changes are announced -->
 		<p role="status" aria-live="polite" class="text-muted-foreground text-sm" data-ranking={judging ? "busy" : srv?.phase === "judged" ? "done" : undefined}>
@@ -378,7 +457,7 @@
 				{@render item({ doc: h.doc, titleHtml: h.title, descriptionHtml: h.description, snippetHtml: h.snippet }, withPassage(toPage(h.doc.id), q))}
 			{/snippet}
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-			<div class="mt-2" aria-busy={judging} bind:this={results} onclick={onRowClick} onfocusin={onFocusIn} onfocusout={onFocusOut}>
+			<div class="mt-2" aria-busy={judging || stale} bind:this={results} onclick={onRowClick} onfocusin={onFocusIn} onfocusout={onFocusOut}>
 				{#if grouped}
 					{#if grouped.retained.length}
 						<section aria-labelledby="g-retained" class="mb-6">
@@ -425,7 +504,7 @@
 			{#if !onServer && res.total > res.hits.length}
 				<button type="button" class="hover:bg-muted focus-visible:ring-ring/50 mt-4 min-h-9 rounded-md border px-3 py-1.5 text-sm focus-visible:ring-3 pointer-coarse:min-h-11" onclick={() => (limit += STEP)}>{t("search.showMore", { shown: res.hits.length, total: res.total })}</button>
 			{/if}
-			{#if engine && !total && !issues.length}
+			{#if loaded && !total && !issues.length}
 				<div class="py-6">
 					<p class="font-medium">{noFav ? t("search.noFavsYet") : t("search.noMatch")}</p>
 					<p class="text-muted-foreground mt-1 text-[0.9375rem]">

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Icon from "#lib/components/icon.svelte";
 	import { StatusMessage } from "#lib/components/ui/status-message/index.js";
+	import { API } from "#lib/data/source.js";
 	import { t } from "#lib/i18n/index.js";
 
 	// The visible counter of the results of this space (not announced on every keystroke: the page announces it once typing pauses):
@@ -27,9 +28,9 @@
 	{#if !text}
 		{#if inWiki !== undefined}{t("search.inWiki", { count: inWiki })}{/if}
 	{:else if failed}
-		<span class="inline-flex items-center gap-1"><Icon name="error" size={16} />{t("search.indexUnavailable")}</span>
+		<span class="inline-flex items-center gap-1"><Icon name="error" size={16} />{t(API ? "search.offline" : "search.indexUnavailable")}</span>
 	{:else if !loaded}
-		{t("search.loadingIndex")}
+		{t(API ? "search.searching" : "search.loadingIndex")}
 	{:else if onServer}
 		{t("search.results", { count: total })}
 	{:else if matches}
