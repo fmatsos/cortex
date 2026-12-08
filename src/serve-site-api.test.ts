@@ -99,7 +99,7 @@ test("a single-space instance serves /api/site at the root: JSON, the build, ETa
 test("If-None-Match: 304 before any query, for the ETag of the build only (the same for every URL)", async () => {
   const { get } = await start(single());
   const etag = (await get("/api/site/meta")).headers.get("etag")!;
-  for (const path of ["/api/site/meta", "/api/site/pages?sort=degree&limit=5", "/api/site/pages/concepts/alpha", "/api/site/home", "/api/site/graph/overview", "/api/site/graph/area?x0=0&y0=0&x1=1&y1=1"]) {
+  for (const path of ["/api/site/meta", "/api/site/pages?sort=degree&limit=5", "/api/site/pages/concepts/alpha", "/api/site/home", "/api/site/graph/overview", "/api/site/graph/area?x0=0&y0=0&x1=1&y1=1", "/api/site/facets?q=%23alpha", "/api/site/suggest?q=type%3A"]) {
     const r = await get(path, { "if-none-match": etag });
     expect([path, r.status, await r.text(), r.headers.get("etag"), r.headers.get("cache-control")]).toEqual([path, 304, "", etag, "private, no-cache"]);
   }
@@ -340,7 +340,7 @@ const copyTo = (from: string, to: string) => { mkdirSync(join(to, ".."), { recur
 test("a fixture-sized site.db answers the whole API (smoke): every endpoint of the doc is a 200 JSON", async () => {
   const { file } = await siteDbOf(fixtureWiki());
   const { get } = await start(single(), file);
-  for (const path of ["meta", "home", "pages", "pages?ids=concepts/alpha&include=html", "pages/concepts/alpha", "revs", "tags", "log", "changes", "review", "paths", "paths/learn-the-fixture", "path-nav", "maintenance", "maintenance/orphans"]) {
+  for (const path of ["meta", "home", "pages", "pages?ids=concepts/alpha&include=html", "pages/concepts/alpha", "revs", "tags", "log", "changes", "review", "paths", "paths/learn-the-fixture", "path-nav", "maintenance", "maintenance/orphans", "facets", "facets?q=%23alpha", "suggest?q=type%3A"]) {
     const r = await get(`/api/site/${path}`);
     expect([path, r.status, r.headers.get("content-type")]).toEqual([path, 200, "application/json; charset=utf-8"]);
     expect((await r.json()).build).toEqual(expect.any(String));

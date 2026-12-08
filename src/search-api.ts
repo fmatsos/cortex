@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { openWiki } from "./context";
 import { pageId, pageState, type Page } from "./doc";
 import { clip, judgeConfig, type JudgeConfig } from "./judge";
@@ -5,8 +6,12 @@ import { scorePages } from "./judge-scores";
 import { isReservedPage } from "./lib";
 import { LIMITS } from "./limits";
 import { search } from "./search";
+import { siteDbReader, type SiteDbReader } from "./site-api-route";
+import { plainText, siteDocs, withoutFav } from "./site-docs";
 import { hasText, isEmpty, matches, parseQuery, type Doc, type Parsed } from "../site/src/lib/query";
 import { fold } from "../site/src/lib/fold";
+
+export { plainText, withoutFav };
 
 /**
  * `GET /api/search` (cortex serve): the hybrid search of `wiki/` (words, title typos and meaning: search.ts) with the operators of
@@ -19,6 +24,11 @@ import { fold } from "../site/src/lib/fold";
  * and is ignored here (`ignored: ["is:fav"]`), and the phrases and exclusions are checked against the page's Markdown made plain,
  * not the rendered HTML (a `⚠️` callout title is part of it, and `is:partial` only knows partial raw sources, not the warning
  * callouts of a body). A query with operators only lists the pages that pass them by title, as the site does (`match: "filter"`).
+ *
+ * The pages come from the space's `site.db` (the metadata and the Markdown of the last export, docs built once per build: site-docs.ts),
+ * and from the wiki itself, read at each request, only while there is no usable `site.db` (before the first export). Through `site.db`
+ * `is:partial` is the export's own (a partial raw source or a warning callout), and a page edited since the export is the old one until
+ * the next export; a hit the export does not know is dropped.
  *
  * The judge (`judge=1`, judge-scores.ts): see `rankByJudge`.
  */
@@ -52,35 +62,6 @@ const RELEVANT = [
 ].join(" ");
 
 const collator = new Intl.Collator(undefined);
-
-/** Markdown as plain text, as the site's index holds a page's text (rendered, tags removed). */
-export function plainText(md: string): string {
-  const html = Bun.markdown.html(md, { tagFilter: true });
-  return html.replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-}
-
-/**
- * The same query without the `is:fav` operators, groups included, and whether there were any. An alternative of an OR group that
- * was only `is:fav` is dropped (the group then asks for the others), a group left with none is dropped.
- */
-export function withoutFav(p: Parsed): { parsed: Parsed; removed: boolean } {
-  let removed = false;
-  const isFav = (o: Parsed["ops"][number]) => o.key === "is" && o.value === "fav";
-  const hasFav = (x: Parsed): boolean => x.ops.some(isFav) || x.groups.some((g) => g.alts.some(hasFav));
-  const strip = (x: Parsed): Parsed => ({
-    ...x,
-    ops: x.ops.filter((o) => (isFav(o) ? ((removed = true), false) : true)),
-    groups: x.groups.flatMap((g) => {
-      // `-(alpha is:fav)` cannot be evaluated here, and `-(alpha)` would drop every alpha page: a negated group that holds is:fav is
-      // dropped whole (less strict), the browser applies it with the whole query on the hits
-      if (g.neg && g.alts.some(hasFav)) return ((removed = true), []);
-      // (an alternative left empty by such a drop asks for nothing: it stays, so the group is not made stricter either)
-      const alts = g.alts.map((a) => ({ before: isEmpty(a) || a.groups.some((h) => h.neg && h.alts.some(hasFav)), a: strip(a) })).filter((x) => x.before || !isEmpty(x.a)).map((x) => x.a);
-      return alts.length ? [{ ...g, alts }] : [];
-    }),
-  });
-  return { parsed: strip(p), removed };
-}
 
 const uses = (p: Parsed, key: string, value: string): boolean => p.ops.some((o) => o.key === key && o.value === value) || p.groups.some((g) => g.alts.some((a) => uses(a, key, value)));
 
@@ -131,7 +112,13 @@ export type SearchOpts = {
   lock?: () => (() => void) | undefined;
   /** Adds `status` and, when the space reviews its pages, `verified` and `needsReview` to each hit (already known from the front matter, which the search reads anyway). */
   trust?: boolean;
+  /** The reader of the space's `site.db` when the caller already keeps one (serve); else one is kept here per root. */
+  siteDb?: SiteDbReader;
 };
+
+/** A page of the search: its path, the doc the matcher reads and its Markdown body (read when the judge asks for it). */
+type Item = { path: string; doc: Doc; body: () => string };
+const readers = new Map<string, SiteDbReader>();
 
 /** Answer of `GET /api/search`. A failing search (broken cortex.json…) is a 500 with a message; the caller adds the headers. */
 export async function searchSite(root: string, q: string, opts: SearchOpts = {}): Promise<SearchResult> {
@@ -139,31 +126,38 @@ export async function searchSite(root: string, q: string, opts: SearchOpts = {})
   if (!q.trim() || q.length > LIMITS.searchQueryChars) return { status: 400, body: { error: `expected q (1 to ${LIMITS.searchQueryChars} characters)` } };
   const { parsed, removed } = withoutFav(parseQuery(q));
   const ignored = removed ? ["is:fav"] : undefined;
-  const w = openWiki(root);
-  const cfg = await w.config();
-  const features = { review: !!cfg.review, drafts: !!cfg.drafts };
-  const pages = (await w.pages()).filter((p) => !isReservedPage(p.path));
-  const byPath = new Map(pages.map((p) => [p.path, p]));
-  let partials: Set<string> | undefined;
-  if (uses(parsed, "is", "partial")) partials = new Set((await w.raws()).filter((r) => truthy(r.fm.partial)).map((r) => r.path));
-  const docs = new Map<string, Doc>();
-  const doc = (p: Page) => docs.get(p.path) ?? docs.set(p.path, docOf(p, features, partials)).get(p.path)!;
-  // the folded text of a page is only made when a phrase, an exclusion or a group needs it (a filter on tags lists a large wiki without reading its pages)
+  // the pages of the last export (`site.db`); without a usable one (before the first export) the wiki itself, re-read at each request
+  const site = (opts.siteDb ?? (readers.get(root) ?? readers.set(root, siteDbReader(join(root, ".cortex/site.db"))).get(root)!)).get();
+  let items: Item[], features: { review: boolean; drafts: boolean };
+  if (site) {
+    const built = siteDocs(site.db, site.buildId);
+    features = built.features;
+    items = built.docs.map((d) => ({ path: `wiki/${d.id}.md`, doc: d, body: d.body }));
+  } else {
+    const w = openWiki(root);
+    const cfg = await w.config();
+    features = { review: !!cfg.review, drafts: !!cfg.drafts };
+    const pages = (await w.pages()).filter((p) => !isReservedPage(p.path));
+    let partials: Set<string> | undefined;
+    if (uses(parsed, "is", "partial")) partials = new Set((await w.raws()).filter((r) => truthy(r.fm.partial)).map((r) => r.path));
+    items = pages.map((p) => ({ path: p.path, doc: docOf(p, features, partials), body: () => p.body }));
+  }
+  const byPath = new Map(items.map((i) => [i.path, i]));
   const needsText = parsed.phrases.length > 0 || parsed.exclude.length > 0 || parsed.groups.length > 0;
   // With a group the query is Boolean and read literally, as the site's local search does: the top-level free words must be in the
   // page too (`chien (a OR b)` is « chien » AND the group). `matches` checks the words of an alternative, so the query is one alternative.
   // Without a group the words only feed the hybrid search, and a hit found by meaning alone stays (README, `GET /api/search`).
   const strict = parsed.words.length > 0 && parsed.groups.length > 0 ? { ...parsed, words: [], phrases: [], exclude: [], ops: [], groups: [{ neg: false, raw: q, alts: [parsed] }] } : parsed;
-  const ok = (p: Page) => matches(doc(p), strict, () => false, needsText ? undefined : "");
+  const ok = (p: Item) => matches(p.doc, strict, () => false, needsText ? undefined : "");
 
-  type Found = { page: Page; match: SearchMatch; score: number; extract: string };
+  type Found = { page: Item; match: SearchMatch; score: number; extract: string };
   /** The pages that pass the whole predicate, by title, listed as the site does a query with operators only. */
-  const byFilter = (list: Page[]): Found[] => list.sort((a, b) => collator.compare(doc(a).title, doc(b).title) || a.path.localeCompare(b.path))
-    .map((page) => ({ page, match: "filter", score: 0, extract: clip(doc(page).description, LIMITS.snippetChars) }));
+  const byFilter = (list: Item[]): Found[] => list.sort((a, b) => collator.compare(a.doc.title, b.doc.title) || a.path.localeCompare(b.path))
+    .map((page) => ({ page, match: "filter", score: 0, extract: clip(page.doc.description, LIMITS.snippetChars) }));
   let found: Found[];
   const text = freeText(q);
   if (isEmpty(parsed)) found = [];
-  else if (!hasText(parsed) || !text) found = byFilter(pages.filter(ok));
+  else if (!hasText(parsed) || !text) found = byFilter(items.filter(ok));
   else {
     // all the words, else any of them (a question rarely has every word in one page); an OR group asks for any from the start
     const find = (any: boolean) => search(root, text, { in: "wiki", limit: LIMITS.searchPool, any }).catch(() => []);
@@ -176,16 +170,16 @@ export async function searchSite(root: string, q: string, opts: SearchOpts = {})
     // `alpha OR type:Source`: an alternative without free text is satisfied by pages the words never found; they come after the words' hits
     if (!parsed.words.length && parsed.groups.some((g) => !g.neg && g.alts.some((a) => !hasText(a)))) {
       const have = new Set(found.map((f) => f.page.path));
-      found.push(...byFilter(pages.filter((p) => !have.has(p.path) && ok(p))));
+      found.push(...byFilter(items.filter((p) => !have.has(p.path) && ok(p))));
     }
   }
 
   const view = (f: Found): SearchHit => {
-    const d = doc(f.page);
+    const d = f.page.doc;
     return { id: pageId(f.page.path), path: f.page.path, title: d.title, type: d.type, extract: f.extract, match: f.match, score: f.score, ...(opts.trust && { status: d.status, ...(features.review && { verified: d.verified, needsReview: d.needsReview }) }) };
   };
   if (!opts.judge) return { status: 200, body: { hits: found.slice(0, limit).map(view), judged: false, ...(ignored && { ignored }) } };
-  return rankByJudge(root, text, hasText(parsed) && !!text, found, limit, view, doc, opts.lock, ignored);
+  return rankByJudge(root, text, hasText(parsed) && !!text, found, limit, view, opts.lock, ignored);
 }
 
 /**
@@ -196,8 +190,8 @@ export async function searchSite(root: string, q: string, opts: SearchOpts = {})
  * the bars or not judged, in the hybrid order; then `limit`. A query with no free text is not judged (`no-text`). The caller
  * gets `judged: false` and a `reason` when nothing was judged, and a 429 when another judged search is running.
  */
-async function rankByJudge<F extends { page: Page }>(
-  root: string, text: string, hasFree: boolean, found: F[], limit: number, view: (f: F) => SearchHit, doc: (p: Page) => Doc,
+async function rankByJudge<F extends { page: Item }>(
+  root: string, text: string, hasFree: boolean, found: F[], limit: number, view: (f: F) => SearchHit,
   lock: SearchOpts["lock"], ignored: string[] | undefined,
 ): Promise<SearchResult> {
   const plain = (reason: NotJudged): SearchResult => ({ status: 200, body: { hits: found.slice(0, limit).map(view), judged: false, reason, ...(ignored && { ignored }) } });
@@ -211,7 +205,7 @@ async function rankByJudge<F extends { page: Page }>(
   try {
     const scores = await scorePages(root, jc, {
       purpose: "search", question: { type: "noul", instructions: RELEVANT }, request: { query: text }, key: [text],
-      pages: candidates.map((c) => ({ path: c.page.path, page: { title: doc(c.page).title, description: doc(c.page).description, text: clip(c.page.body, LIMITS.searchJudgeChars) } })),
+      pages: candidates.map((c) => ({ path: c.page.path, page: { title: c.page.doc.title, description: c.page.doc.description, text: clip(c.page.body(), LIMITS.searchJudgeChars) } })),
       what: (p) => `search « ${text} », « ${p.page.title} »`,
     });
     if (scores.every((s) => s === undefined)) return plain("unavailable");

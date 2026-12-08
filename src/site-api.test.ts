@@ -361,11 +361,11 @@ test("maintenance: upkeep scalars, counts and the first of each list; the rest a
   expect(bytes(big.get("maintenance").body)).toBeLessThan(20 * 1024);
 });
 
-test("routes: every body carries the build, the unknown is a 404, the search is not here yet", () => {
+test("routes: every body carries the build, the unknown is a 404", () => {
   for (const path of ["meta", "home", "pages", "pages/concepts/alpha", "pages/absent", "revs", "tags", "log", "changes", "review", "paths", "paths/x", "path-nav", "maintenance", "maintenance/orphans", "nope", "meta/x", "pages?limit=0", "graph/overview", "graph/area", "graph/x", "suggest?q=a", "facets", ""]) {
     expect(fx.get(path).body.build, path).toBe(fx.build);
   }
-  for (const path of ["nope", "meta/x", "home/x", "graph/", "graph/x", "graph/overview/x", "suggest?q=a", "facets", "", "tags/x", "log/x"]) {
+  for (const path of ["nope", "meta/x", "home/x", "graph/", "graph/x", "graph/overview/x", "", "tags/x", "log/x"]) {
     expect(fx.get(path), path).toEqual({ status: 404, body: { build: fx.build, error: expect.any(String), code: "not_found" } });
   }
   expect(fx.get("meta/").status).toBe(200); // a trailing slash is the same route

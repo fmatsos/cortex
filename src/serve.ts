@@ -536,7 +536,7 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
         if (judge) srv.timeout(req, 0); // up to `judge.search_candidates` calls outlast Bun's 10 s idle timeout
         try {
           const r = await searchSite(root, url.searchParams.get("q") ?? "", {
-            limit: Number(url.searchParams.get("limit")), judge,
+            limit: Number(url.searchParams.get("limit")), judge, siteDb,
             lock: () => { if (busy.judging) return; busy.judging = true; return () => { busy.judging = false; }; },
           });
           return Response.json(r.body, { status: r.status, headers });
