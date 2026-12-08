@@ -11,6 +11,8 @@
 	import { toRoute } from "#lib/links.js";
 	import { resetServerSearch } from "#lib/server-search.js";
 	import { spaces } from "#lib/spaces.svelte.js";
+	import { API, siteSource } from "#lib/data/source.js";
+	import { reloadNeeded } from "#lib/runtime-meta.js";
 	import { APP_API, checkInstance, isNativeApp, normalizeServerUrl, serverBase, setServerBase } from "#lib/server-url.js";
 	import { t } from "#lib/i18n/index.js";
 
@@ -35,6 +37,7 @@
 			await account.load(); // sign-in methods
 			void spaces.load();
 			saved = true;
+			if (API && (await reloadNeeded(() => siteSource().meta(fetch)))) location.reload(); // the language and features of this instance, read at launch (api mode: runtime-meta.ts)
 		} else { failed = true; message = r.state === "unreachable" ? t("server.unreachable", { url: base }) : t(r.state === "instance-old" ? "server.instanceOld" : "server.appOld", { api: r.api, app: APP_API }); }
 		pending = false;
 	}

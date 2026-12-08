@@ -20,7 +20,7 @@
     "test:ui": "playwright test",
     "design": "bun scripts/build-design.ts",
     "icons": "bun scripts/build-icons.ts",
-    "mobile:web": "CORTEX_ROOT=${CORTEX_ROOT:-$PWD/tests/ui/fixture} bun src/cortex.ts export --out $PWD/.cortex/mobile-www",
+    "mobile:web": "CORTEX_ROOT=${CORTEX_ROOT:-$PWD/tests/ui/fixture} bun src/cortex.ts export --data api --out $PWD/.cortex/mobile-www",
     "mobile:sync": "bun run mobile:web && cap sync"
   },
   "dependencies": {

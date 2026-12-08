@@ -47,6 +47,10 @@ export const httpSource: SiteSource = {
 	// streaming per continent (step 4c); continents are repacked with other shifts, so a screen rectangle is not one rectangle of the export frame: ask per continent.
 	graph: (f) => graphVia(getter(f)),
 	cards: (ids, f) => cardsVia(getter(f), ids),
+	async meta(f) {
+		const { status, body } = await getter(f)("meta");
+		return status === 200 && typeof body.locale === "string" ? body : undefined;
+	},
 	async facets(q, f) { return facetsBody(await asked(getter(f), "facets", q)); },
 	async suggest(q, f) { return suggestBody(await asked(getter(f), "suggest", q)); },
 };

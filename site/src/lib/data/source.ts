@@ -2,6 +2,7 @@ import type { Change } from "#lib/changes.js";
 import type { MaintenanceData, PathData } from "#lib/paths.js";
 import type { ReviewItem } from "#lib/review-queue.js";
 import type { GraphData, LogEntryData, PageData, SearchDoc } from "#lib/types.js";
+import type { RuntimeMeta } from "../runtime-meta.js";
 import { httpSource } from "./http-source.js";
 import type { ApiFacets, ApiSuggest, HomeData, PagesResult, PathSummary, TagCount } from "./shapes.js";
 import { staticSource } from "./static-source.js";
@@ -33,6 +34,8 @@ export interface SiteSource {
 	/** The pages with these ids as the search side reads them (id order; a page the wiki lacks is left out). Api: `pages?ids=`; static: the search index's docs. */
 	cards(ids: readonly string[], f: Fetch): Promise<SearchDoc[]>;
 	/** Api mode only (a static host has neither): the counters of a query (`facets?q=`) and the completions of its last word (`suggest?q=`). */
+	/** Api mode only: `meta`, what replaces the build-time defines in the app bundle (runtime-meta.ts); `undefined` when the answer is not the API's. */
+	meta(f: Fetch): Promise<RuntimeMeta | undefined>;
 	facets(q: string, f: Fetch): Promise<ApiFacets>;
 	suggest(q: string, f: Fetch): Promise<ApiSuggest>;
 }

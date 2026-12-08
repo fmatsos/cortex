@@ -47,8 +47,14 @@ const ALL_STATUS = ["draft", "stable", "deprecated"] as const;
 const ALL_IS = ["fav", "verified", "unverified", "review", "partial"] as const;
 const REVIEW_IS: readonly string[] = ["verified", "unverified", "review"];
 /** Without the draft or review notion (cortex.json), their values are not offered nor recognized. */
-export const STATUS_VALUES = ALL_STATUS.filter((s) => features.drafts || s !== "draft");
-export const IS_VALUES = ALL_IS.filter((v) => features.review || !REVIEW_IS.includes(v));
+export const STATUS_VALUES: (typeof ALL_STATUS)[number][] = [];
+export const IS_VALUES: (typeof ALL_IS)[number][] = [];
+/** Filled from `features`: at load, and again when api mode reads them from `meta` (the arrays are shared, so they are rewritten in place). */
+export const refreshValues = () => {
+	STATUS_VALUES.splice(0, STATUS_VALUES.length, ...ALL_STATUS.filter((s) => features.drafts || s !== "draft"));
+	IS_VALUES.splice(0, IS_VALUES.length, ...ALL_IS.filter((v) => features.review || !REVIEW_IS.includes(v)));
+};
+refreshValues();
 
 /**
  * How each operator and value is written: `query.word.<op|type|status|is>.<canonical>` in each dictionary (lib/i18n/*.json),

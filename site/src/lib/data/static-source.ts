@@ -59,6 +59,7 @@ export const staticSource: SiteSource = {
 		return [...new Set(ids)].flatMap((id) => by.get(id) ?? []);
 	},
 	// no `/api/` on a static host: the local engine answers (search-engine.ts)
+	meta: () => Promise.reject(new Error("meta: api mode only")),
 	facets: () => Promise.reject(new Error("facets: api mode only")),
 	suggest: () => Promise.reject(new Error("suggest: api mode only")),
 };
