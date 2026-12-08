@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fold } from "../site/src/lib/fold";
@@ -469,6 +469,8 @@ export async function exportSite(root: string, out: string, say: (m: string) => 
     for (const [k, v] of Object.entries(prev)) v === undefined ? delete process.env[k] : (process.env[k] = v);
     unlock();
   }
+  // an api build prerenders nothing at `/`: the shell (404.html, the same document) is also its index.html, which `serve` needs to take the build for complete
+  if (mode === "api") copyFileSync(join(resolve(out), "404.html"), join(resolve(out), "index.html"));
   try { stampServiceWorker(resolve(out), version); publishSiteDb(siteDbTmp, siteDb); } catch (e) { rmSync(siteDbTmp, { force: true }); throw e; }
   say(`${paint.ok("✓")} Site written to ${resolve(out)} (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
 }

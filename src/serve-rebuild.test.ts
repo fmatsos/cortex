@@ -173,6 +173,7 @@ test("stopping the server stops the export child", async () => {
 test("the export child is this very cortex: the entry point under src/, run with the same bun", async () => {
   const [bun, entry] = exportArgv("/wiki", "/out");
   expect(exportArgv("/wiki", "/out").slice(2)).toEqual(["export", "--out", "/out"]);
+  expect(exportArgv("/wiki", "/out", "api").slice(2)).toEqual(["export", "--out", "/out", "--data", "api"]);
   const r = Bun.spawnSync([bun, entry, "--version"], { stdout: "pipe" });
   expect(r.stdout.toString().trim()).toBe(pkg.version);
 });

@@ -219,7 +219,8 @@ try {
         process.exitCode = await (await import("./payload")).runFromSources(root);
         break;
       }
-      await (await import("./serve")).serve(root, { port: int("--port", o.port, { min: 0 }) ?? 8080, sync: !!o.sync, reviewer });
+      if (o.data !== undefined && o.data !== "static" && o.data !== "api") throw usage(`--data expects static or api (got: ${o.data}).`);
+      await (await import("./serve")).serve(root, { port: int("--port", o.port, { min: 0 }) ?? 8080, sync: !!o.sync, reviewer, data: o.data });
       await new Promise(() => {}); // serves until stopped
       break;
     }

@@ -18,6 +18,7 @@ import { copyFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 const [out] = Bun.argv.slice(2);
 mkdirSync(out, { recursive: true });
 writeFileSync(out + "/index.html", "site");
+if (process.env.SHELL_404) { writeFileSync(out + "/404.html", "shell"); writeFileSync(out + "/index.html", "shell"); } // an api export: the shell is also its index.html
 if (process.env.MIRROR_BODY) {
   mkdirSync(out + "/api/site/pages/concepts", { recursive: true });
   writeFileSync(out + "/api/site/pages/concepts/alpha.json", process.env.MIRROR_BODY);
@@ -34,6 +35,7 @@ if (source) {
 }
 `);
 const exportCmd = (_: string, out: string) => [process.execPath, script, out];
+let data: "api" | undefined;
 
 const SECRET = "CORTEX_GITHUB_CLIENT_SECRET", AUTH = { auth: { public_urls: ["http://localhost"], github: { client_id: "x", allow: [1] } } };
 let saved: string | undefined, source: string, other: string, sourceBuild: string, otherBuild: string;
@@ -48,11 +50,11 @@ beforeAll(async () => {
 afterAll(() => { if (saved === undefined) delete process.env[SECRET]; else process.env[SECRET] = saved; delete process.env.SITE_DB_SOURCE; });
 
 const servers: { stop(force?: boolean): unknown }[] = [];
-afterEach(() => { servers.splice(0).forEach((s) => s.stop(true)); delete process.env.SITE_DB_SOURCE; delete process.env.MIRROR_BODY; });
+afterEach(() => { servers.splice(0).forEach((s) => s.stop(true)); delete process.env.SITE_DB_SOURCE; delete process.env.MIRROR_BODY; delete process.env.SHELL_404; });
 /** A served instance; `db` is the site.db the fake export puts in each space (null: the export wrote nothing). */
-const start = async (root: string, db: string | null = source) => {
+const start = async (root: string, db: string | null = source, mode = data) => {
   if (db) process.env.SITE_DB_SOURCE = db; else delete process.env.SITE_DB_SOURCE;
-  const server = await serve(root, { port: 0, sync: false, reviewer: "t", say: () => {}, settleMs: 5, embeddings: async () => undefined, exportCmd });
+  const server = await serve(root, { port: 0, sync: false, reviewer: "t", say: () => {}, settleMs: 5, embeddings: async () => undefined, exportCmd, data: mode });
   servers.push(server);
   const origin = `http://localhost:${server.port}`;
   const get = (path: string, headers: Record<string, string> = {}, init: RequestInit = {}) => fetch(origin + path, { redirect: "manual", headers, ...init });
@@ -345,4 +347,36 @@ test("a fixture-sized site.db answers the whole API (smoke): every endpoint of t
     expect([path, r.status, r.headers.get("content-type")]).toEqual([path, 200, "application/json; charset=utf-8"]);
     expect((await r.json()).build).toEqual(expect.any(String));
   }
+});
+
+// step 6a: in an api build the client routes that are not files answer the shell with 200 (the same document as 404.html)
+test("api mode: the known client routes answer the shell with 200, a page or a path by existence, never `/api/`, `/_app/` or a file", async () => {
+  process.env.SHELL_404 = "1";
+  const { get } = await start(single(), source, "api");
+  const shell = async (path: string, status: number) => { const r = await get(path); expect([path, r.status, await r.text()]).toEqual([path, status, "shell"]); };
+  for (const p of ["/", "/search/", "/search/?q=alpha", "/tags/", "/log/", "/changes/", "/review/", "/maintenance/", "/paths/", "/paths/learn-the-fixture/", "/wiki/concepts/alpha/", "/wiki/concepts/alpha"]) await shell(p, 200);
+  for (const p of ["/wiki/concepts/absent/", "/paths/absent/", "/foo/", "/search/x/"]) await shell(p, 404);
+  for (const p of ["/api/x", "/api/site/nope", "/_app/missing.js", "/foo.png"]) { const r = await get(p); expect([p, r.status, (await r.text()) === "shell"]).toEqual([p, 404, false]); }
+});
+
+test("static mode keeps the shell with 404 for a route that is not a file", async () => {
+  process.env.SHELL_404 = "1";
+  const { get } = await start(single());
+  for (const p of ["/search/", "/tags/", "/wiki/concepts/alpha/", "/paths/learn-the-fixture/"]) expect([p, (await get(p)).status]).toEqual([p, 404]);
+  expect((await get("/")).status).toBe(200); // the fake export wrote an index.html
+});
+
+test("api mode in a multi-space instance: the same under /s/<name>/, and a private space stays 404 to a visitor without access", async () => {
+  process.env.SHELL_404 = "1";
+  const root = instance(["mine", "open"], AUTH);
+  const ada = person(root, "ada");
+  hold(root, "mine", ada.id);
+  const { get } = await start(root, source, "api");
+  for (const p of ["/s/open/search/", "/s/open/wiki/concepts/alpha/"]) { const r = await get(p); expect([p, r.status, await r.text()]).toEqual([p, 200, "shell"]); }
+  expect((await get("/s/open/wiki/concepts/absent/")).status).toBe(404);
+  expect((await get("/s/open/_app/missing.js")).status).toBe(404);
+  expect((await get("/s/mine/search/")).status).toBe(404);
+  expect((await get("/s/mine/wiki/concepts/alpha/")).status).toBe(404);
+  const member = await get("/s/mine/wiki/concepts/alpha/", ada.cookie);
+  expect([member.status, await member.text()]).toEqual([200, "shell"]);
 });

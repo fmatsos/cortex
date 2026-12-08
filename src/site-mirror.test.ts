@@ -93,7 +93,8 @@ test("api mode: the wiki route is not prerendered and no mirror is written; the 
   const api = files(apiOut), stat = files(staticOut);
   expect(api.filter((f) => f.startsWith("api/") || f.startsWith("wiki/"))).toEqual([]);
   expect(api).toContain("404.html"); // the shell that a deep link falls to
-  expect(api).not.toContain("index.html"); // the home and the search route are not prerendered either (batch B): the shell answers them
+  expect(readFileSync(join(apiOut, "index.html"), "utf8")).toBe(readFileSync(join(apiOut, "404.html"), "utf8")); // `/` is not prerendered (batch B): the shell is its index.html (step 6a)
+  expect(readFileSync(join(staticOut, "index.html"), "utf8")).not.toBe(readFileSync(join(staticOut, "404.html"), "utf8")); // a static build keeps its prerendered home
   expect(api).not.toContain("search/index.html");
   for (const f of ["graph.json", "paths.json"]) expect(api).toContain(f); // not converted (yet): static files still
   // step 5b: the api site searches through the server (`/api/search`, `facets`, `suggest`): no local index to list, precache or download

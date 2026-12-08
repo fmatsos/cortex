@@ -1,3 +1,4 @@
+import type { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
@@ -54,7 +55,9 @@ import { siteApiRoute, siteDbReader } from "./site-api-route";
 export type ServeOpts = {
   port: number; sync: boolean; reviewer: string; say?: (m: string) => void; ask?: AskFn;
   /** The command that exports the site into `out` (a child process; exit 0 = the site is complete). Default: this very cortex, `export --out`. */
-  exportCmd?: (root: string, out: string) => string[];
+  exportCmd?: (root: string, out: string, data?: "static" | "api") => string[];
+  /** How the site gets its data (docs/SITE-API.md): `static` (default) or `api`, passed to the export as `--data`. In api mode the client routes that are not files answer the shell with 200. */
+  data?: "static" | "api";
   /** Quiet time before a rebuild starts, so the requests of one burst (sync, inbox, review) share one build. Default 300 ms. */
   settleMs?: number;
   /** The page embeddings' refresh (injectable for tests). Default: embed.ts. */
@@ -223,6 +226,18 @@ export const inboxCommitMessage = (sources: string[]) =>
 /** The files of the static mirror of `/api/site` (written by a static build, site/src/routes/api/site/): the pages', the lists' and the home's. Nothing else of the live API is ever a file. */
 const SITE_MIRROR = /^\/api\/site\/(?:(?:pages|paths)\/.+|home|tags|log|changes|review|maintenance|paths)\.json$/;
 
+/** The routes of the site that an api build does not prerender: the SPA shell answers them. */
+const CLIENT_ROUTE = /^\/(?:search|tags|log|changes|review|maintenance|paths)?\/?$/;
+/** Whether the shell is the right answer for this path in an api build: the lists and the home always, a path or a page only when `site.db` has it (else a 404, shell or not). Never `/api/`, `/_app/` or a file. */
+function clientRoute(pathname: string, db?: Database): boolean {
+  if (CLIENT_ROUTE.test(pathname)) return true;
+  const m = /^\/(wiki|paths)\/(.+?)\/?$/.exec(pathname);
+  if (!m || !db) return false;
+  let key: string;
+  try { key = decodeURIComponent(m[2]!); } catch { return false; }
+  return !!db.query(m[1] === "wiki" ? "SELECT 1 FROM pages WHERE id = ?" : "SELECT 1 FROM paths WHERE slug = ?").get(key);
+}
+
 /** File of the export for a URL path: `x/` → x/index.html, `x` → x, x.html or x/index.html; never outside `dir`. */
 export function fileFor(dir: string, pathname: string): string | undefined {
   let p: string;
@@ -264,7 +279,7 @@ function hookExit() {
 const EXPORT_TIMEOUT_MS = 15 * 60_000;
 
 /** The child that exports the site: the cortex running this code (the sources, or the sources a binary unpacked; `BUN_BE_BUN` is inherited in the latter). */
-export const exportArgv = (_root: string, out: string) => [process.execPath, join(import.meta.dir, "cortex.ts"), "export", "--out", out];
+export const exportArgv = (_root: string, out: string, data?: "static" | "api") => [process.execPath, join(import.meta.dir, "cortex.ts"), "export", "--out", out, ...(data ? ["--data", data] : [])];
 
 /** The child that compiles one source: the cortex running this code, as `exportArgv`. `--batch`: no conversation, the Source page is prepared by cortex. */
 export const compileArgv = (_root: string, id: string) => [process.execPath, join(import.meta.dir, "cortex.ts"), "compile", id, "--batch"];
@@ -339,7 +354,7 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
           await rm(out, { recursive: true, force: true });
           try {
             // one export at a time for the whole process: every space's export writes `site/` under one lock, so the others wait their turn
-            await exports(() => (stopped ? undefined : runChild(root, exportCmd(root, out), (c) => (exporter = c), base ? { CORTEX_SITE_BASE: base } : {})));
+            await exports(() => (stopped ? undefined : runChild(root, exportCmd(root, out, o.data), (c) => (exporter = c), base ? { CORTEX_SITE_BASE: base } : {})));
             if (!existsSync(join(out, "index.html"))) throw new Error("the export wrote no index.html");
             markComplete(out);
             current = out; next = 1 - next;
@@ -666,6 +681,10 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
       const f = fileFor(current!, url.pathname);
       if (f) return new Response(Bun.file(f));
       const nf = join(current!, "404.html");
+      if (o.data === "api") { // a missing asset or API path is a plain 404, not the shell
+        if (existsSync(nf) && clientRoute(url.pathname, siteDb.get()?.db)) return new Response(Bun.file(nf), { headers: { "content-type": "text/html; charset=utf-8" } });
+        if (/^\/(?:api|_app)\/|\.[^/]+$/.test(url.pathname) && !/^\/wiki\//.test(url.pathname)) return notFound();
+      }
       return new Response(existsSync(nf) ? Bun.file(nf) : "Not found", { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
     },
   };
