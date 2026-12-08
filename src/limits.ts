@@ -108,6 +108,8 @@ export const LIMITS = {
   searchPool: 300,
   /** Site search: longest query, in characters. */
   searchQueryChars: 500,
+  /** Site search: most favourite ids a request may carry (`fav=a,b`, `is:fav` evaluated by the server). */
+  searchFavMax: 500,
   /** Site search with the judge: the best hybrid hits (after the operators) judged against the query. */
   searchCandidates: 20,
   /** Site search with the judge: a page rated at or above this is retained; from `searchRelated` to it, related (same calibration as the site question: not calibrated on a wiki yet). */

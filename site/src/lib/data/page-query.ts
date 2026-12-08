@@ -95,6 +95,17 @@ export async function cardsVia(get: Get, ids: readonly string[]): Promise<Search
 	return all.flatMap((id) => by.get(id) ?? []);
 }
 
+const FAV_MAX = 500; // `fav=` of the search endpoints: at most 500 ids (SITE_LIMITS.fav.max of src/site-api.ts)
+const FAV_CHARS = 6000; // and a URL the server's header limit (16 KB) takes with room to spare: that is the practical ceiling, about 200 favourites
+/**
+ * Api mode: the favourites to send with a search, facets or suggest request (`favQuery`), or undefined when there are too many for a URL.
+ * ponytail: above that nothing is sent, the server then leaves `is:fav` out (`ignored`) and the browser filters the hits it got: `is:fav` alone lists nothing, `alpha is:fav`
+ * is `alpha`'s first 50 hits that are favourites. Upgrade path: a POST body for `/api/search`.
+ */
+export const sendable = (ids: readonly string[]): string[] | undefined => (ids.length <= FAV_MAX && ids.map(encodeURIComponent).join(",").length <= FAV_CHARS ? [...ids] : undefined);
+/** `&fav=a,b` (an empty list too: nothing is a favourite), or nothing when `fav` is undefined. */
+export const favQuery = (fav: readonly string[] | undefined): string => (fav ? `&fav=${fav.map(encodeURIComponent).join(",")}` : "");
+
 const AREA_MAX = 2000; // SITE_LIMITS.area.max of src/site-api.ts
 
 /**

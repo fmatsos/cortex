@@ -36,8 +36,9 @@ export interface SiteSource {
 	/** Api mode only (a static host has neither): the counters of a query (`facets?q=`) and the completions of its last word (`suggest?q=`). */
 	/** Api mode only: `meta`, what replaces the build-time defines in the app bundle (runtime-meta.ts); `undefined` when the answer is not the API's. */
 	meta(f: Fetch): Promise<RuntimeMeta | undefined>;
-	facets(q: string, f: Fetch): Promise<ApiFacets>;
-	suggest(q: string, f: Fetch): Promise<ApiSuggest>;
+	/** `fav`: the visitor's favourites (`sendable`), so that the server evaluates `is:fav` and counts `flags.fav`. */
+	facets(q: string, f: Fetch, fav?: string[]): Promise<ApiFacets>;
+	suggest(q: string, f: Fetch, fav?: string[]): Promise<ApiSuggest>;
 }
 
 declare const __SITE_MODE__: "static" | "api" | undefined; // `cortex export --data static|api` (vite.config.ts); undefined outside a build

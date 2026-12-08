@@ -12,7 +12,7 @@
 	import { API, siteSource } from "#lib/data/source.js";
 	import { cardOf, cardsOf } from "#lib/page-cards.js";
 	import { type Engine, type FilterSuggestion, loadEngine } from "#lib/search-client.js";
-	import { cachedHybrid, hybrid, probe, rows as serverRows, rowsFrom, serverAsks, TYPING_MS, worthAsking, type Row } from "#lib/server-search.js";
+	import { cachedHybrid, hybrid, probe, rows as serverRows, rowsFrom, sendable, serverAsks, TYPING_MS, usesFav, worthAsking, type Row } from "#lib/server-search.js";
 	import { search } from "#lib/search-state.svelte.js";
 	import { assistant } from "#lib/assistant.svelte.js";
 	import { t } from "#lib/i18n/index.js";
@@ -81,11 +81,13 @@
 		const q = value.trim();
 		if (live || !open || (!engine && !API) || !q || !(API ? serverAsks(parseQuery(q)) : worthAsking(q))) return;
 		const ctl = new AbortController();
-		const cached = cachedHybrid(q);
+		// api mode: the visitor's favourites go with a query that has `is:fav`, so that the server evaluates it (and the answer is cached for that list)
+		const fav = API && usesFav(parseQuery(q)) ? sendable(favs.ids) : undefined;
+		const cached = cachedHybrid(q, fav);
 		const run = async () => {
 			try {
 				if (!cached && !API && !(await probe())) return;
-				const res = cached ?? (await hybrid(q, ctl.signal));
+				const res = cached ?? (await hybrid(q, ctl.signal, fetch, fav));
 				if (!ctl.signal.aborted) await untrack(() => accept(q, res));
 			} catch { /* offline, cancelled or failing server: the local results are the answer */ }
 		};
@@ -95,14 +97,15 @@
 	});
 
 	// Api mode: filters, vocabulary terms and titles come from the server (`suggest`), once typing pauses; a stale answer is never shown (it is for another input).
-	// Offline or failing: the palette keeps what it has.
+	// The favourites go with it (the `is:` values count them). Offline or failing: the palette keeps what it has.
 	$effect(() => {
 		const q = value;
 		if (!API || !open || !q.trim() || q.length > 500) return;
+		const fav = sendable(favs.ids);
 		let stale = false;
 		const id = setTimeout(async () => {
 			try {
-				const s = await siteSource().suggest(q, fetch), titles = await cardsOf(s.titles.map((x) => x.id));
+				const s = await siteSource().suggest(q, fetch, fav), titles = await cardsOf(s.titles.map((x) => x.id));
 				if (!stale) suggestion = { q, filters: s.filters, terms: s.terms, titles };
 			} catch { /* offline or failing server */ }
 		}, TYPING_MS);

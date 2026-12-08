@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { isEmpty, type Doc, type Parsed } from "../site/src/lib/query";
+import { LIMITS } from "./limits";
 
 /**
  * What the search endpoints need of a space, read from its `site.db` (docs/SITE-API.md, "As built (step 5a)"): the pages as the site's matcher
@@ -34,6 +35,16 @@ export function withoutFav(p: Parsed): { parsed: Parsed; removed: boolean } {
     }),
   });
   return { parsed: strip(p), removed };
+}
+
+/**
+ * The `fav` parameter of the search endpoints: the visitor's favourite ids, comma separated (as `pages?ids=`). Absent: `ids` undefined, `is:fav` stays the
+ * browser's own (ignored here). Present, even empty: the set `is:fav` is evaluated against. More than `LIMITS.searchFavMax` ids is an `error`.
+ */
+export function favOf(raw: string | null | undefined): { ids?: Set<string>; error?: string } {
+  if (raw === null || raw === undefined) return {};
+  const ids = new Set(raw.split(",").map((s) => s.trim()).filter(Boolean));
+  return ids.size > LIMITS.searchFavMax ? { error: `fav: ${LIMITS.searchFavMax} ids at most` } : { ids };
 }
 
 /** A page of `site.db` as the matcher reads it; `body()` is its Markdown without the front matter (the judge reads it). */

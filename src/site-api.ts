@@ -4,7 +4,7 @@ import { toPathNav, type PathData } from "../site/src/lib/paths";
 import { activeValues, type Doc, isEmpty, matches, parseQuery, type Parsed, STATUS_VALUES, TYPE_VALUES, valueWord } from "../site/src/lib/query";
 import { tokens } from "../site/src/lib/search-engine";
 import { LIMITS } from "./limits";
-import { siteDocs, withoutFav } from "./site-docs";
+import { favOf, siteDocs, withoutFav } from "./site-docs";
 import { collator } from "./text";
 
 /**
@@ -25,7 +25,7 @@ export const SITE_LIMITS = {
   pages: { default: 50, max: 200 }, ids: { max: 200, withBody: 20 }, revs: { default: 1000, max: 5000 }, tags: { default: 500, max: 1000 },
   log: { default: 50, max: 200 }, changes: { default: 100, max: 300 }, review: { default: 100, max: 500 }, maintenance: { default: 50, max: 200 },
   neighbourhood: { default: 150, max: 500 }, area: { default: 500, max: 2000 }, nodes: { max: 200 }, overview: { communities: 300, hubs: 200 },
-  facets: { tags: { default: 200, max: 1000 } }, suggest: { titles: 4, values: 8, terms: 4 }, query: { chars: LIMITS.searchQueryChars },
+  facets: { tags: { default: 200, max: 1000 } }, suggest: { titles: 4, values: 8, terms: 4 }, query: { chars: LIMITS.searchQueryChars }, fav: { max: LIMITS.searchFavMax },
 } as const;
 
 /** What a request is answered with when it is wrong: `{ error, code, build }` (plus `extra`). */
@@ -454,34 +454,39 @@ function maintenance(db: Database, sp: URLSearchParams, ctx: SiteApiCtx, name?: 
 
 // ---- search: suggest and facets -------------------------------------------------------------------------------------------
 // The operator side of the site's search bar, answered from the docs of the build (site-docs.ts) with the site's own parser and matcher. The tallies are
-// those of `facetCounts` and `suggest` (site/src/lib/search-engine.ts) over those docs; the inverted index, the fuzzy words and `is:fav` are not here.
+// those of `facetCounts` and `suggest` (site/src/lib/search-engine.ts) over those docs; the inverted index and the fuzzy words are not here, `is:fav` only with `fav=<ids>`.
 
-/** The `q` of the request (absent: empty); the parsed query without `is:fav` (the browser's own list) and whether it had any. */
+/**
+ * The `q` of the request (absent: empty) and the parsed query. With `fav=<ids>` (the visitor's favourites, at most `LIMITS.searchFavMax`) `is:fav` is evaluated
+ * (`isFav`, membership in that set); without it the query is parsed without `is:fav` (the browser's own list) and `removed` says whether it had any.
+ */
 function queryOf(sp: URLSearchParams) {
   const q = sp.get("q") ?? "";
   if (q.length > LIMITS.searchQueryChars) throw bad(`q: ${LIMITS.searchQueryChars} characters at most`);
-  return { q, ...withoutFav(parseQuery(q)) };
+  const { ids, error } = favOf(sp.get("fav"));
+  if (error) throw bad(error);
+  const isFav = (id: string) => !!ids?.has(id);
+  return { q, isFav, hasFav: !!ids, ...(ids ? { parsed: parseQuery(q), removed: false } : withoutFav(parseQuery(q))) };
 }
-const noFav = () => false;
 const needsText = (p: Parsed) => p.phrases.length > 0 || p.exclude.length > 0 || p.groups.length > 0; // the text of a page is only made when one of these asks for it
 /**
  * The pages that pass the whole query. Operators, phrases, exclusions and groups are `matches`'; the free words, which the local engine finds through its
  * inverted index (exact, prefix or close word), are read as `matches` reads them inside a group: each must start a word of the title, description, tags or text.
  */
-function within(docs: Doc[], p: Parsed): Doc[] {
+function within(docs: Doc[], p: Parsed, isFav: (id: string) => boolean): Doc[] {
   if (isEmpty(p)) return docs;
   const t = needsText(p) || p.words.length ? undefined : "";
   const strict: Parsed = p.words.length ? { words: [], phrases: [], exclude: [], ops: [], groups: [{ neg: false, raw: "", alts: [p] }] } : p;
-  return docs.filter((d) => matches(d, strict, noFav, t));
+  return docs.filter((d) => matches(d, strict, isFav, t));
 }
 /** The same Parsed without the positive operators `keys`: what the facet being modified must not constrain. */
 const without = (p: Parsed, ...keys: string[]): Parsed => ({ ...p, ops: p.ops.filter((o) => o.neg || !keys.includes(o.key)) });
 const ignoredOf = (removed: boolean) => (removed ? { ignored: ["is:fav"] } : {});
 
-/** `facetCounts` of the local engine without `flags.fav`: the number of pages that choosing each value would give, in the context of the query. */
+/** `facetCounts` of the local engine, `flags.fav` only with `fav=<ids>`: the number of pages that choosing each value would give, in the context of the query. */
 function facets(db: Database, sp: URLSearchParams, ctx: SiteApiCtx) {
-  const { parsed: p, removed } = queryOf(sp), limit = limitOf(sp, SITE_LIMITS.facets.tags), { docs } = siteDocs(db, ctx.build);
-  const cur = within(docs, p);
+  const { parsed: p, removed, isFav, hasFav } = queryOf(sp), limit = limitOf(sp, SITE_LIMITS.facets.tags), { docs } = siteDocs(db, ctx.build);
+  const cur = within(docs, p, isFav);
   const tally = (list: Doc[], by: (d: Doc) => string) => {
     const out: Record<string, number> = {};
     for (const d of list) out[by(d)] = (out[by(d)] ?? 0) + 1;
@@ -495,9 +500,9 @@ function facets(db: Database, sp: URLSearchParams, ctx: SiteApiCtx) {
   const list = [...tags.values()].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
   return {
     total: cur.length,
-    type: tally(within(docs, without(p, "type")), (d) => d.type),
-    status: tally(within(docs, without(p, "status")), (d) => fold(d.status)),
-    flags: { unverified: cur.filter((d) => !d.verified).length, review: cur.filter((d) => d.needsReview).length, partial: cur.filter((d) => d.partial).length },
+    type: tally(within(docs, without(p, "type"), isFav), (d) => d.type),
+    status: tally(within(docs, without(p, "status"), isFav), (d) => fold(d.status)),
+    flags: { ...(hasFav && { fav: cur.filter((d) => isFav(d.id)).length }), unverified: cur.filter((d) => !d.verified).length, review: cur.filter((d) => d.needsReview).length, partial: cur.filter((d) => d.partial).length },
     tags: list.slice(0, limit), tagsTotal: list.length, ...ignoredOf(removed),
   };
 }
@@ -524,18 +529,18 @@ function termsOf(db: Database, q: string): string[] {
  * (static and in the site language: the client's), no `is:fav` value.
  */
 function suggest(db: Database, sp: URLSearchParams, ctx: SiteApiCtx) {
-  const { q, parsed, removed } = queryOf(sp), { docs, features } = siteDocs(db, ctx.build);
+  const { q, parsed, removed, isFav, hasFav } = queryOf(sp), { docs, features } = siteDocs(db, ctx.build);
   const out = (filters: unknown[], titles: unknown[] = [], terms: string[] = []) => ({ filters, terms, titles, ...ignoredOf(removed) });
   const m = q.match(/(^|\s)(-?\(*)(\S*)$/);
   if (!m) return out([]); // empty, or the query ends with a space: nothing to complete
   const cut = m.index! + m[1].length, head = q.slice(0, cut) + m[2], t = fold(m[3]);
-  const rest = withoutFav(parseQuery(q.slice(0, cut))).parsed;
+  const rest = hasFav ? parseQuery(q.slice(0, cut)) : withoutFav(parseQuery(q.slice(0, cut))).parsed;
   const values = (all: [string, string, number][], prefix: string) =>
     all.filter(([v]) => v.startsWith(prefix)).sort((a, b) => b[2] - a[2] || a[0].localeCompare(b[0])).slice(0, SITE_LIMITS.suggest.values)
       .map(([, ins, n]) => ({ label: ins.trim(), insert: head + ins, count: n }));
   if (t.startsWith("#") || t.startsWith("tag:")) {
     const have = activeValues(rest, "tag"), c = new Map<string, [string, number]>();
-    for (const d of within(docs, rest)) for (const tag of d.tags) if (!have.has(fold(tag))) c.set(fold(tag), [tag, (c.get(fold(tag))?.[1] ?? 0) + 1]);
+    for (const d of within(docs, rest, isFav)) for (const tag of d.tags) if (!have.has(fold(tag))) c.set(fold(tag), [tag, (c.get(fold(tag))?.[1] ?? 0) + 1]);
     const all = [...c].map(([k, [tag, n]]) => [k, tag, n] as [string, string, number]);
     return out(values(all, t.replace(/^#|^tag:/, "")).map((f) => ({ ...f, label: `#${f.label}`, insert: `${head}${typed("tag", f.label)} ` })));
   }
@@ -543,12 +548,12 @@ function suggest(db: Database, sp: URLSearchParams, ctx: SiteApiCtx) {
   if (op && key && key !== "tag") {
     // a value matches by its English or French spelling, whatever the language the input started in
     const starts = (canon: string) => [valueWord(key, canon, "en"), valueWord(key, canon, "fr")].some((w) => w.startsWith(op[2]!));
-    const list = within(docs, key === "is" ? rest : without(rest, key)), n = (f: (d: Doc) => boolean) => list.filter(f).length;
+    const list = within(docs, key === "is" ? rest : without(rest, key), isFav), n = (f: (d: Doc) => boolean) => list.filter(f).length;
     const reviewed = features.review ? [["verified", (d: Doc) => !!d.verified], ["unverified", (d: Doc) => !d.verified], ["review", (d: Doc) => !!d.needsReview]] as const : [];
     const all: [string, string, number][] =
       key === "type" ? TYPE_VALUES.filter(starts).map((ty) => [ty, `${typed("type", ty)} `, n((d) => d.type === ty)])
       : key === "status" ? STATUS_VALUES.filter((s) => features.drafts || s !== "draft").filter(starts).map((s) => [s, `${typed("status", s)} `, n((d) => fold(d.status) === s)])
-      : [...reviewed, ["partial", (d: Doc) => !!d.partial] as const].filter(([v]) => starts(v)).map(([v, f]) => [v, `${typed("is", v)} `, n(f)]);
+      : [...(hasFav ? [["fav", (d: Doc) => isFav(d.id)] as const] : []), ...reviewed, ["partial", (d: Doc) => !!d.partial] as const].filter(([v]) => starts(v)).map(([v, f]) => [v, `${typed("is", v)} `, n(f)]);
     return out(values(all, "").filter((f) => f.count !== 0)); // a value with no page would lead to a dead end
   }
   if (/^[a-z]+:/.test(t) || t.startsWith('"')) return out([]);
@@ -558,7 +563,7 @@ function suggest(db: Database, sp: URLSearchParams, ctx: SiteApiCtx) {
   for (const d of docs) {
     if (titles.length >= SITE_LIMITS.suggest.titles) break;
     const words = tokens(d.title);
-    if (parsed.words.every((x) => words.some((w) => w.startsWith(x))) && matches(d, parsed, noFav, hay)) titles.push({ id: d.id, title: d.title, type: d.type });
+    if (parsed.words.every((x) => words.some((w) => w.startsWith(x))) && matches(d, parsed, isFav, hay)) titles.push({ id: d.id, title: d.title, type: d.type });
   }
   return out([], titles, terms);
 }

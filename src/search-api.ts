@@ -7,7 +7,7 @@ import { isReservedPage } from "./lib";
 import { LIMITS } from "./limits";
 import { search } from "./search";
 import { siteDbReader, type SiteDbReader } from "./site-api-route";
-import { plainText, siteDocs, withoutFav } from "./site-docs";
+import { favOf, plainText, siteDocs, withoutFav } from "./site-docs";
 import { hasText, isEmpty, matches, parseQuery, type Doc, type Parsed } from "../site/src/lib/query";
 import { fold } from "../site/src/lib/fold";
 
@@ -20,8 +20,8 @@ export { plainText, withoutFav };
  * Operators: the site's own parser and matcher (site/src/lib/query.ts, imported, not copied) applied to the same metadata the export
  * puts in the site's search index (`status` and the review notion follow `drafts` and `review` of cortex.json). Free words go to the
  * hybrid search, which finds more than the site's word index (meaning, typos); the operators, exact phrases and exclusions then
- * filter what it found, so the same query keeps the same pages. Two differences, both reported: `is:fav` is the browser's own list
- * and is ignored here (`ignored: ["is:fav"]`), and the phrases and exclusions are checked against the page's Markdown made plain,
+ * filter what it found, so the same query keeps the same pages. Two differences: `is:fav` is the browser's own list, evaluated here only when the request carries it (`fav=<ids>`: membership
+ * in that set, before the cut at `limit`), else ignored and reported (`ignored: ["is:fav"]`); and the phrases and exclusions are checked against the page's Markdown made plain,
  * not the rendered HTML (a `⚠️` callout title is part of it, and `is:partial` only knows partial raw sources, not the warning
  * callouts of a body). A query with operators only lists the pages that pass them by title, as the site does (`match: "filter"`).
  *
@@ -114,6 +114,8 @@ export type SearchOpts = {
   trust?: boolean;
   /** The reader of the space's `site.db` when the caller already keeps one (serve); else one is kept here per root. */
   siteDb?: SiteDbReader;
+  /** The `fav` parameter (the visitor's favourite ids, comma separated): `is:fav` is then evaluated here, as membership in it, wherever `matches` meets it; absent, it is ignored (`ignored`). */
+  fav?: string | null;
 };
 
 /** A page of the search: its path, the doc the matcher reads and its Markdown body (read when the judge asks for it). */
@@ -124,7 +126,10 @@ const readers = new Map<string, SiteDbReader>();
 export async function searchSite(root: string, q: string, opts: SearchOpts = {}): Promise<SearchResult> {
   const limit = Math.min(Math.max(Math.trunc(opts.limit ?? LIMITS.searchLimit) || LIMITS.searchLimit, 1), LIMITS.searchMaxLimit);
   if (!q.trim() || q.length > LIMITS.searchQueryChars) return { status: 400, body: { error: `expected q (1 to ${LIMITS.searchQueryChars} characters)` } };
-  const { parsed, removed } = withoutFav(parseQuery(q));
+  const favs = favOf(opts.fav);
+  if (favs.error) return { status: 400, body: { error: favs.error } };
+  const { parsed, removed } = favs.ids ? { parsed: parseQuery(q), removed: false } : withoutFav(parseQuery(q));
+  const isFav = (id: string) => !!favs.ids?.has(id);
   const ignored = removed ? ["is:fav"] : undefined;
   // the pages of the last export (`site.db`); without a usable one (before the first export) the wiki itself, re-read at each request
   const site = (opts.siteDb ?? (readers.get(root) ?? readers.set(root, siteDbReader(join(root, ".cortex/site.db"))).get(root)!)).get();
@@ -148,7 +153,7 @@ export async function searchSite(root: string, q: string, opts: SearchOpts = {})
   // page too (`chien (a OR b)` is « chien » AND the group). `matches` checks the words of an alternative, so the query is one alternative.
   // Without a group the words only feed the hybrid search, and a hit found by meaning alone stays (README, `GET /api/search`).
   const strict = parsed.words.length > 0 && parsed.groups.length > 0 ? { ...parsed, words: [], phrases: [], exclude: [], ops: [], groups: [{ neg: false, raw: q, alts: [parsed] }] } : parsed;
-  const ok = (p: Item) => matches(p.doc, strict, () => false, needsText ? undefined : "");
+  const ok = (p: Item) => matches(p.doc, strict, isFav, needsText ? undefined : "");
 
   type Found = { page: Item; match: SearchMatch; score: number; extract: string };
   /** The pages that pass the whole predicate, by title, listed as the site does a query with operators only. */

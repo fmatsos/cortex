@@ -1,7 +1,7 @@
 import { apiHeaders } from "#lib/app-auth.js";
 import { apiCredentials } from "#lib/server-url.js";
 import { spaceApi } from "#lib/space.js";
-import { PAGE_INCLUDE, cardsVia, drain, graphVia, pagesText, drainMaintenance, pageEndpoint, siteEndpoint, WHOLE, type Get } from "./page-query.js";
+import { PAGE_INCLUDE, cardsVia, drain, graphVia, pagesText, drainMaintenance, pageEndpoint, siteEndpoint, favQuery, WHOLE, type Get } from "./page-query.js";
 import { changesOf, facetsBody, HOME_LOG, homeOf, logOf, maintenanceOf, pathOf, pathsOf, reviewOf, suggestBody, tagsOf } from "./shapes.js";
 import type { Fetch, SiteSource } from "./source.js";
 
@@ -11,8 +11,8 @@ const getter = (f: Fetch): Get => async (path) => {
 	return { status: res.status, body: await res.json().catch(() => ({})) };
 };
 
-const asked = async (get: Get, what: string, q: string) => {
-	const { status, body } = await get(`${what}?q=${encodeURIComponent(q)}`);
+const asked = async (get: Get, what: string, q: string, fav?: string[]) => {
+	const { status, body } = await get(`${what}?q=${encodeURIComponent(q)}${favQuery(fav)}`);
 	if (status !== 200) throw new Error(`site api ${what} ${status}`);
 	return body;
 };
@@ -51,6 +51,6 @@ export const httpSource: SiteSource = {
 		const { status, body } = await getter(f)("meta");
 		return status === 200 && typeof body.locale === "string" ? body : undefined;
 	},
-	async facets(q, f) { return facetsBody(await asked(getter(f), "facets", q)); },
-	async suggest(q, f) { return suggestBody(await asked(getter(f), "suggest", q)); },
+	async facets(q, f, fav) { return facetsBody(await asked(getter(f), "facets", q, fav)); },
+	async suggest(q, f, fav) { return suggestBody(await asked(getter(f), "suggest", q, fav)); },
 };

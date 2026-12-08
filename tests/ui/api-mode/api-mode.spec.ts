@@ -103,6 +103,24 @@ test("palette: a word prefix completes to a vocabulary term, from `suggest` (the
   await expect(field).toHaveValue("alpha");
 });
 
+test("favourites: is:fav is evaluated by the server with the visitor's favourites (alone, with a word, negated)", async ({ page }) => {
+  const sent: string[] = [];
+  page.on("request", (r) => { const u = new URL(r.url()); if (u.pathname === "/api/search" || u.pathname === "/api/site/facets") sent.push(`${u.pathname}${u.search}`); });
+  await page.addInitScript(() => localStorage.setItem("cortex:favs", JSON.stringify(["concepts/alpha"])));
+  const rows = (page: import("@playwright/test").Page) => page.locator("main li");
+  await page.goto(`${base}/search/?q=${encodeURIComponent("alpha is:fav")}`);
+  await expect(rows(page).filter({ hasText: "Alpha concept" })).toBeVisible();
+  await expect(rows(page).filter({ hasText: "Beta concept" })).toHaveCount(0);
+  await page.goto(`${base}/search/?q=${encodeURIComponent("is:fav")}`);
+  await expect(rows(page).filter({ hasText: "Alpha concept" })).toBeVisible();
+  await expect(rows(page).filter({ hasText: "Beta concept" })).toHaveCount(0);
+  await page.goto(`${base}/search/?q=${encodeURIComponent("-is:fav")}`);
+  await expect(rows(page).filter({ hasText: "Beta concept" })).toBeVisible();
+  await expect(rows(page).filter({ hasText: "Alpha concept" })).toHaveCount(0);
+  expect(sent.some((u) => u.startsWith("/api/search") && u.includes("fav=concepts%2Falpha")), "the favourites go with the search").toBe(true);
+  expect(sent.some((u) => u.startsWith("/api/site/facets") && u.includes("fav=concepts%2Falpha")), "and with the counters").toBe(true);
+});
+
 test("graph: the overview and the area are requested and the canvas is drawn", async ({ page }) => {
   const graph: string[] = [];
   page.on("request", (r) => { const u = new URL(r.url()); if (u.pathname.startsWith("/api/site/graph/")) graph.push(u.pathname); });

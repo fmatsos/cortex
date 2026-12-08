@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildTerms, createEngine, facetCounts, suggest } from "../site/src/lib/search-engine";
+import { buildTerms, createEngine, facetCounts, search, suggest } from "../site/src/lib/search-engine";
 import { buildSiteData } from "./export";
 import { LIMITS } from "./limits";
 import { searchSite, type SearchHit } from "./search-api";
@@ -141,10 +141,10 @@ test("facets: is:fav is the browser's (ignored, said so), free words are word st
   expect(big.get("facets").body.tags.slice(0, 2)).toEqual(cut.tags);
 });
 
-/** `suggest` of the local engine without the operator hints (the client's). */
-const localSuggest = (w: Wiki, q: string) => { const s = suggest(w.engine, q, () => false); return { filters: s.filters, terms: s.terms, titles: s.titles.map((d) => ({ id: d.id, title: d.title, type: d.type })) }; };
-const suggestOf = (w: Wiki, q: string): { filters: any[]; terms: string[]; titles: any[] } => {
-  const { status, body } = w.get(`suggest?q=${encodeURIComponent(q)}`);
+/** `suggest` of the local engine without the operator hints (the client's); `fav` is the visitor's favourites sent with the request. */
+const localSuggest = (w: Wiki, q: string, fav?: string[]) => { const s = suggest(w.engine, q, (id) => !!fav?.includes(id)); return { filters: s.filters, terms: s.terms, titles: s.titles.map((d) => ({ id: d.id, title: d.title, type: d.type })) }; };
+const suggestOf = (w: Wiki, q: string, fav?: string[]): { filters: any[]; terms: string[]; titles: any[] } => {
+  const { status, body } = w.get(`suggest?q=${encodeURIComponent(q)}${fav ? `&fav=${fav.join(",")}` : ""}`);
   expect(status, q).toBe(200);
   const { build, ignored, ...s } = body;
   return s;
@@ -179,7 +179,7 @@ test("suggest: the vocabulary terms are the local engine's (prefix of the last w
   expect(suggestOf(mini, "chat ")).toEqual({ filters: [], terms: [], titles: [] });
 });
 
-test("suggest: is:fav ignored and never offered, English spellings in the inserts, the values the space does not use are not offered", async () => {
+test("suggest: is:fav ignored and never offered without fav, English spellings in the inserts, the values the space does not use are not offered", async () => {
   expect(mini.get(`suggest?q=${encodeURIComponent("is:fav is:")}`).body).toMatchObject({ ignored: ["is:fav"] });
   expect(suggestOf(mini, "is:").filters.map((f: { label: string }) => f.label)).not.toContain("is:fav");
   expect(mini.get("suggest?q=statut%3A").body.filters.map((f: { insert: string }) => f.insert)).toEqual(["status:stable ", "status:draft "]);
@@ -204,7 +204,7 @@ test("limits and errors of facets and suggest: q length, limit, methods are the 
   expect(mini.get(`facets?q=${"x".repeat(LIMITS.searchQueryChars)}`).status).toBe(200);
   expect(mini.get("facets/x").status).toBe(404);
   expect(mini.get("suggest/x").status).toBe(404);
-  expect(mini.get("meta").body.limits).toMatchObject({ facets: { tags: { default: 200, max: 1000 } }, suggest: { titles: 4, values: 8, terms: 4 }, query: { chars: LIMITS.searchQueryChars } });
+  expect(mini.get("meta").body.limits).toMatchObject({ facets: { tags: { default: 200, max: 1000 } }, suggest: { titles: 4, values: 8, terms: 4 }, fav: { max: LIMITS.searchFavMax }, query: { chars: LIMITS.searchQueryChars } });
   for (const path of ["facets", "suggest", "facets?q=%23pet", "suggest?q=cha"]) expect(mini.get(path).body.build).toBe(mini.build);
   // an unbalanced or odd query is a query, not an error
   for (const q of ["(", ")", '"', "-", "a OR", "|", "\\", "[", "*", "-(", "#"]) {
@@ -256,4 +256,79 @@ test("the text of a page is the plain text of its Markdown body: front matter le
   expect(delta.body()).not.toContain("title:");
   expect(delta.tags).toEqual(["C#", "C++"]); // alphabetical, once each (front-matter order and repeats are not in site.db)
   expect(docs.map((d) => d.id)).not.toContain("index");
+});
+
+/** The visitor's favourites in these tests: a few pages of each wiki, some verified or drafts, some not matching the free word. */
+const BIG_FAVS = ["entities/p004", "syntheses/p008", "entities/p016", "syntheses/p020", "concepts/p036", "concepts/p001"]; // "alpha" in the titles of the first five (p001 is not one: it ranks for no word)
+const favsOf = (w: Wiki, ...pick: number[]) => pick.map((i) => w.engine.docs[i % w.engine.docs.length]!.id);
+
+test("searchSite with fav evaluates is:fav as the local engine does (alone, with words, in OR groups, negated), before the cut at limit", async () => {
+  const cases: [Wiki, string[], string[]][] = [
+    [mini, favsOf(mini, 0, 2, 4), ["is:fav", "chat is:fav", "chat OR is:fav", "-is:fav", "(#pet OR is:fav)", "est:favori", "chat -is:fav", "-(chat OR is:fav)", "is:fav type:concept", "lasagnes OR (is:fav type:source)"]],
+    [fx, ["concepts/alpha", "concepts/delta", "syntheses/overview"], ["is:fav", "alpha is:fav", "alpha OR is:fav", "-is:fav", "(#alpha OR is:fav)", "is:fav -#alpha", "type:concept is:fav"]],
+    [big, BIG_FAVS, ["is:fav", "alpha is:fav", "gamma is:fav", "-is:fav #t3 type:synthesis", "(#t1 OR is:fav)", "#t3 OR is:fav"]],
+  ];
+  for (const [w, fav, list] of cases) {
+    const isFav = (id: string) => fav.includes(id);
+    for (const q of list) {
+      const r = await searchSite(w.root, q, { limit: 50, fav: fav.join(",") });
+      expect([q, r.status]).toEqual([q, 200]);
+      expect([q, r.body.ignored]).toEqual([q, undefined]);
+      const local = search(w.engine, q, isFav, 1000);
+      expect(local.total, `${q}: over the 50 of the server`).toBeLessThanOrEqual(50);
+      expect([q, (r.body.hits as SearchHit[]).map((h) => h.id).sort()], q).toEqual([q, local.hits.map((h) => h.doc.id).sort()]);
+    }
+  }
+  // not vacuous, and before the cut: with the limit at 1 the one hit is a favourite, though the best word match of `chat` is not
+  expect((await searchSite(mini.root, "-is:fav", { fav: favsOf(mini, 0).join(",") })).body.hits).toHaveLength(4);
+  expect(((await searchSite(fx.root, "alpha is:fav", { fav: favsOf(fx, 0, 1, 3, 6).join(",") })).body.hits as SearchHit[]).length).toBeGreaterThan(0);
+  const first = ((await searchSite(mini.root, "chat is:fav", { limit: 1, fav: "sources/src" })).body.hits as SearchHit[]).map((h) => h.id);
+  expect(first).toEqual(["sources/src"]);
+  // an empty set is a set: nothing is a favourite; no fav: is:fav ignored and said so
+  expect((await searchSite(mini.root, "is:fav", { fav: "" })).body).toMatchObject({ hits: [], judged: false });
+  expect((await searchSite(mini.root, "is:fav chat", { fav: "" })).body.hits).toEqual([]);
+  expect((await searchSite(mini.root, "chat is:fav")).body).toMatchObject({ ignored: ["is:fav"] });
+  expect((await searchSite(mini.root, "chat", { fav: "sources/src" })).body.ignored).toBeUndefined();
+});
+
+test("facets and suggest with fav: flags.fav and the is: values are the local engine's, is:fav is evaluated and not ignored", () => {
+  const cases: [Wiki, string[], string[]][] = [
+    [mini, favsOf(mini, 0, 2, 4), ["", "#pet", "is:fav", "-is:fav", "(#pet OR is:fav)", "#animal -is:fav", "-(#animal OR is:fav)", "is:fav type:source", "est:favori #pet"]],
+    [fx, favsOf(fx, 0, 1, 3, 6), ["", "#alpha", "is:fav", "-is:fav", "(#alpha OR is:fav)", "type:concept is:fav"]],
+    [big, BIG_FAVS, ["", "#t1", "is:fav", "-is:fav", "(#t1 OR is:fav)", "is:fav status:draft", "is:fav #t3"]],
+  ];
+  for (const [w, fav, list] of cases) {
+    const isFav = (id: string) => fav.includes(id);
+    for (const q of list) {
+      const { status, body } = w.get(`facets?q=${encodeURIComponent(q)}&fav=${fav.join(",")}`);
+      expect([q, status]).toEqual([q, 200]);
+      const { build, tagsTotal, ignored, ...f } = body;
+      expect([q, ignored]).toEqual([q, undefined]);
+      expect([q, f]).toEqual([q, facetCounts(w.engine, q, isFav)]);
+    }
+    // the values of `is:` count the favourites, in the context of the rest of the input
+    for (const q of ["is:", "is:f", "#pet is:", "-is:fav is:", "is:fav is:", "(is:fav OR #pet) is:"]) {
+      const local = localSuggest(w, q, fav), got = suggestOf(w, q, fav);
+      expect([q, got.filters.filter((x) => /fav/.test(x.label))]).toEqual([q, local.filters.filter((x) => /fav/.test(x.label))]);
+    }
+    // titles pass the conditions with the favourites: `cha is:fav` offers only favourites
+    for (const q of ["is:fav a", "a is:fav", "-is:fav a", "(is:fav OR #pet) a"]) expect([q, suggestOf(w, q, fav).titles]).toEqual([q, localSuggest(w, q, fav).titles]);
+  }
+  expect(suggestOf(mini, "is:f", favsOf(mini, 0)).filters.map((f) => f.label)).toEqual(["is:fav"]);
+  expect(facetsOf(mini, "#pet").flags).not.toHaveProperty("fav");
+});
+
+test("fav is at most LIMITS.searchFavMax ids: more is a 400 on search, facets and suggest, the limit is published, the maximum itself passes", async () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `x/p${i}`).join(",");
+  expect(SITE_LIMITS.fav.max).toBe(LIMITS.searchFavMax);
+  expect(mini.get("meta").body.limits.fav).toEqual({ max: LIMITS.searchFavMax });
+  const over = ids(LIMITS.searchFavMax + 1), at = ids(LIMITS.searchFavMax);
+  for (const path of ["facets?q=a", "suggest?q=a"]) {
+    expect(mini.get(`${path}&fav=${over}`)).toEqual({ status: 400, body: { build: mini.build, error: expect.stringContaining(`${LIMITS.searchFavMax}`), code: "bad_request" } });
+    expect(mini.get(`${path}&fav=${at}`).status).toBe(200);
+  }
+  expect(await searchSite(mini.root, "chat", { fav: over })).toEqual({ status: 400, body: { error: expect.stringContaining(`${LIMITS.searchFavMax}`) } });
+  expect((await searchSite(mini.root, "chat", { fav: at })).status).toBe(200);
+  // repeats count once, empty items not at all
+  expect((await searchSite(mini.root, "chat", { fav: `${at},x/p1,,` })).status).toBe(200);
 });

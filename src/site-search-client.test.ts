@@ -4,11 +4,11 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cardsVia, type Get } from "../site/src/lib/data/page-query";
+import { cardsVia, favQuery, type Get } from "../site/src/lib/data/page-query";
 import { facetsBody, suggestBody } from "../site/src/lib/data/shapes";
 import { parseQuery } from "../site/src/lib/query";
 import { buildTerms, createEngine, facetCounts, search, suggest } from "../site/src/lib/search-engine";
-import { apiCounters, favOnly, favRows, rows, rowsFrom, serverAsks, type Hybrid } from "../site/src/lib/server-search";
+import { apiCounters, rows, rowsFrom, sendable, serverAsks, usesFav, type Hybrid } from "../site/src/lib/server-search";
 import { buildSiteData } from "./export";
 import { siteApi } from "./site-api";
 import { AT, bigWiki, fixtureWiki } from "./site-api-wiki";
@@ -96,44 +96,42 @@ test("facetsBody keeps the engine's counters (fav is the browser's, said by igno
   expect(suggestBody({ filters: [], titles: [] }).terms).toEqual([]); // a server before v0.28.0 has none
 });
 
-test("the is:fav rule: operators only lists the favourites that pass them, by title, as the engine did; anything else goes to the server", async () => {
-  const favIds = new Set(fx.engine.docs.filter((_, i) => i % 2 === 0).map((d) => d.id)), isFav = (id: string) => favIds.has(id);
-  const cards = await cardsVia(fx.get, [...favIds]);
-  for (const q of ["is:fav", "is:fav #alpha", "is:fav type:concept", "is:fav -status:draft", "type:concept is:fav", "is:fav is:verified", "est:favori type:entity"]) {
-    const p = parseQuery(q);
-    expect(favOnly(p), q).toBe(true);
-    expect(serverAsks(p), q).toBe(false);
-    const want = search(fx.engine, q, isFav, 1000).hits.map((h) => h.doc.id);
-    expect(favRows(cards, p, isFav).map((r) => r.doc.id), q).toEqual(want);
-  }
-  expect(favRows(cards, parseQuery("is:fav"), isFav).length).toBeGreaterThan(0); // not vacuous
-  for (const q of ["alpha is:fav", `"zebracorn" is:fav`, "is:fav -alpha", "(is:fav OR #alpha)", "#alpha", "-is:fav", "type:concept"]) {
-    expect(favOnly(parseQuery(q)), q).toBe(false);
-    expect(serverAsks(parseQuery(q)), q).toBe(true);
-  }
+test("the favourites go with the request: sendable (at most 500, a URL that fits), favQuery, usesFav; the server then answers with the engine's counters, flags.fav included", async () => {
+  expect(sendable(Array.from({ length: 500 }, (_, i) => `concepts/page-${i}`))).toBeUndefined(); // 500 ids of this length overrun the URL ceiling
+  expect(sendable(Array.from({ length: 500 }, (_, i) => `c/${i}`))).toHaveLength(500); // the maximum itself, short ids
+  expect(sendable(Array.from({ length: 501 }, (_, i) => `c/${i}`))).toBeUndefined();
+  expect(sendable([])).toEqual([]);
+  expect(favQuery(undefined)).toBe("");
+  expect(favQuery([])).toBe("&fav=");
+  expect(favQuery(["concepts/alpha", "a b"])).toBe("&fav=concepts%2Falpha,a%20b");
+  for (const [q, want] of [["is:fav", true], ["alpha is:fav", true], ["-is:fav", true], ["(#alpha OR est:favori)", true], ["alpha", false], ["#alpha is:verified", false], ["", false]] as const) expect([q, usesFav(parseQuery(q))]).toEqual([q, want]);
+  // `is:fav` alone is a query for the server now (it lists the favourites that pass the operators, by title)
+  for (const q of ["is:fav", "-is:fav", "is:fav #alpha"]) expect(serverAsks(parseQuery(q)), q).toBe(true);
   expect(serverAsks(parseQuery(""))).toBe(false);
-});
-
-test("the is:fav rule on a wiki with trust data: verified, review, partial and draft favourites are listed as the engine lists them", async () => {
-  const docs = mini.engine.docs, favIds = new Set(docs.map((d) => d.id)), isFav = (id: string) => favIds.has(id);
-  const cards = await cardsVia(mini.get, docs.map((d) => d.id));
-  for (const q of ["is:fav is:verified", "is:fav is:unverified", "is:fav is:review", "is:fav is:partial", "is:fav status:draft", "is:fav #pet -type:source", "-is:partial is:fav"]) {
-    const want = search(mini.engine, q, isFav, 1000).hits.map((h) => h.doc.id);
-    expect(want.length, q).toBeGreaterThan(0);
-    expect(favRows(cards, parseQuery(q), isFav).map((r) => r.doc.id), q).toEqual(want);
+  const mine = (w: Wiki, pick: (i: number) => boolean) => w.engine.docs.filter((_, i) => pick(i)).map((d) => d.id);
+  for (const [w, favIds, list] of [
+    [fx, mine(fx, (i) => i % 2 === 0), ["", "#alpha", "is:fav", "is:fav #alpha", "-is:fav", "type:concept is:fav", "(#alpha OR is:fav)"]],
+    [mini, mine(mini, (i) => i !== 1), ["", "#pet", "is:fav", "is:fav is:verified", "is:fav status:draft", "-is:partial is:fav", "#pet is:fav"]],
+  ] as const) {
+    const isFav = (id: string) => favIds.includes(id);
+    for (const q of list) {
+      const f = facetsBody((await w.get(`facets?q=${encodeURIComponent(q)}${favQuery(favIds)}`)).body);
+      expect([q, f.ignored]).toEqual([q, false]);
+      expect([q, f.facets]).toEqual([q, facetCounts(w.engine, q, isFav)]); // flags.fav included, whatever the number of matches
+    }
   }
+  expect(facetsBody((await fx.get(`facets?q=is%3Afav${favQuery(mine(fx, (i) => i % 2 === 0))}`)).body).facets.flags.fav).toBeGreaterThan(0); // not vacuous
 });
 
-test("apiCounters: the server's counters plus the favourites among the rows shown; computed over the rows when is:fav was left out", async () => {
+test("apiCounters: the server's counters as they are when it was sent the favourites; computed over the rows shown when it left is:fav out (too many to send)", async () => {
   const isFav = (id: string) => id === "concepts/chat" || id === "sources/src";
   for (const q of ["", "#pet", "type:concept", "is:verified", "#animal -type:source", "status:draft", "is:partial"]) {
-    const shown = q ? search(mini.engine, q, isFav, 1000).hits.map((h) => h.doc) : mini.engine.docs;
-    const counters = apiCounters(facetsBody((await mini.get(`facets?q=${encodeURIComponent(q)}`)).body), shown, isFav);
-    expect(counters, q).toEqual(facetCounts(mini.engine, q, isFav)); // the engine's own, favourites included, when every match is shown
+    const a = facetsBody((await mini.get(`facets?q=${encodeURIComponent(q)}${favQuery(["concepts/chat", "sources/src"])}`)).body);
+    expect(apiCounters(a, [], isFav), q).toEqual(facetCounts(mini.engine, q, isFav)); // the rows are not read: the answer is complete
   }
   const q = "#pet is:fav", a = facetsBody((await mini.get(`facets?q=${encodeURIComponent(q)}`)).body);
   expect(a.ignored).toBe(true);
-  const shown = favRows(await cardsVia(mini.get, ["concepts/chat", "sources/src"]), parseQuery(q), isFav).map((r) => r.doc);
+  const shown = search(mini.engine, q, isFav, 1000).hits.map((h) => h.doc);
   const c = apiCounters(a, shown, isFav);
   expect([c.total, c.flags.fav, shown.length]).toEqual([2, 2, 2]); // the server counted #pet (3 pages), the rows are the 2 favourites
   expect(a.facets.total).toBe(3);

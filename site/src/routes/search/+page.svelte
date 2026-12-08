@@ -22,7 +22,7 @@
 	import { siteBase, toPage, toRoute } from "#lib/links.js";
 	import { activeValues, diagnose, IS_VALUES, isEmpty, localizeQuery, parseQuery, removeToken, token, valueWords, wantsFav, withPassage } from "#lib/query.js";
 	import { type Engine, facetCounts, facetsOf, highlight, loadEngine, rank as localRank, search as run } from "#lib/search-client.js";
-	import { apiCounters, cachedHybrid, cachedJudged, favOnly, favRows, hybrid, judged, probe, rows as serverRows, rowsFrom, SERVER_LIMIT, sections, serverAsks, TYPING_MS, worthAsking, type Hybrid, type Judged, type Row } from "#lib/server-search.js";
+	import { apiCounters, cachedHybrid, cachedJudged, hybrid, judged, probe, rows as serverRows, rowsFrom, SERVER_LIMIT, sections, sendable, serverAsks, TYPING_MS, usesFav, worthAsking, type Hybrid, type Judged, type Row } from "#lib/server-search.js";
 	import { API, siteSource } from "#lib/data/source.js";
 	import type { ApiFacets } from "#lib/data/shapes.js";
 	import { cardOf, cardsOf } from "#lib/page-cards.js";
@@ -111,12 +111,8 @@
 	let server = $state<Server>();
 	// api mode: the last answer stays on screen, marked as loading, while the next one comes (a typing pause is a request, not an instant lookup)
 	const srv = $derived(API ? server : server && server.q === text && engine ? server : undefined);
-	// api mode: `is:fav` with operators only lists the favourites themselves (`favRows`); else the server's hits, their pages read by id, `is:fav` applied to them (`rowsFrom`)
-	const apiRows = $derived.by(() => {
-		if (!srv) return [];
-		if (favOnly(parsed)) return favRows(favs.ids.flatMap((id) => cardOf(id) ?? []), parsed, favs.has);
-		return rowsFrom((id) => { const doc = cardOf(id); return doc && { doc }; }, parsed, srv.res, favs.has);
-	});
+	// api mode: the server's hits, their pages read by id (the server evaluated `is:fav` with the favourites it was sent; `rowsFrom` only checks it when it could not)
+	const apiRows = $derived(srv ? rowsFrom((id) => { const doc = cardOf(id); return doc && { doc }; }, parsed, srv.res, favs.has) : []);
 	const srvRows = $derived(API ? apiRows : srv ? serverRows(engine!, parsed, srv.res, favs.has) : []);
 	const onServer = $derived(!!srv && srvRows.length > 0);
 	const srvIds = $derived(new Set(srvRows.map((r) => r.doc.id)));
@@ -131,7 +127,7 @@
 	// ponytail: ceiling of 50 pages, no "show more" (`/api/search` has no offset). Upgrade path: an `offset` parameter, the local rest-of-the-list slice becoming a page of it.
 	const cut = $derived(API && !stale && !!srv && srv.res.hits.length >= SERVER_LIMIT && !!facets && !apiFacets?.a.ignored && facets.total > srvRows.length);
 	const localFacets = $derived(engine ? facetCounts(engine, q, favs.has) : undefined);
-	// api mode: the server's counters for the query (`facets`), not computed over the 50 hits; `apiCounters` adds the browser's favourites (see there)
+	// api mode: the server's counters for the query (`facets`), not computed over the 50 hits; the favourites go with the request, so `flags.fav` is the server's (`apiCounters`)
 	let apiFacets = $state<{ q: string; a: ApiFacets }>();
 	// api mode: the answer on screen is for an earlier query while the next one comes: the counter says "Searching…", the list is marked busy, no empty state
 	const stale = $derived(API && !!server && server.q !== text);
@@ -271,13 +267,13 @@
 		return () => ctl.abort();
 	});
 	// Api mode: no local list, so every pause in typing asks the server (the hybrid results, and the counters), and only a validated search is judged.
-	// `is:fav` with operators only asks nothing: the favourites' pages are read by id. The previous request is cancelled; a stale answer is never applied.
+	// The favourites go with a query that has `is:fav` (the server evaluates it). The previous request is cancelled; a stale answer is never applied.
 	$effect(() => {
 		if (!API) return;
 		const v = search.q.trim(), validated = search.validated.trim() === v;
-		void [again, favOnly(untrack(() => parsed)) ? favs.ids.length : 0];
+		const p = untrack(() => parsed), fav = usesFav(p) ? sendable(favs.ids) : undefined;
+		void [again, fav];
 		otherOpen = moreOpen = undefined;
-		const p = untrack(() => parsed);
 		if (!v) { server = undefined; failed = false; return; }
 		const ctl = new AbortController();
 		let done = false; // the judged (or final) answer is displayed: a late plain one must not replace it
@@ -290,13 +286,13 @@
 		};
 		const id = setTimeout(() => void untrack(async () => {
 			try {
-				if (!serverAsks(p)) { await cardsOf(favs.ids); if (!ctl.signal.aborted) { server = { q: v, res: { hits: [], ignored: [] }, phase: "plain" }; failed = false; } return; }
-				const early = cachedHybrid(v), cached = validated ? cachedJudged(v) : undefined;
+				if (!serverAsks(p)) { server = { q: v, res: { hits: [], ignored: [] }, phase: "plain" }; failed = false; return; }
+				const early = cachedHybrid(v, fav), cached = validated ? cachedJudged(v, fav) : undefined;
 				if (cached) { await apply(cached, cached.judged ? "judged" : "plain", cached, true); return; }
-				const hyb = (early ? Promise.resolve(early) : hybrid(v, ctl.signal)).then((r) => apply(r, validated ? "judging" : "plain"));
+				const hyb = (early ? Promise.resolve(early) : hybrid(v, ctl.signal, fetch, fav)).then((r) => apply(r, validated ? "judging" : "plain"));
 				if (!validated) { await hyb; return; }
 				try {
-					const j = await judged(v, ctl.signal);
+					const j = await judged(v, ctl.signal, fetch, undefined, fav);
 					await apply(j, j.judged ? "judged" : "plain", j, true);
 				} catch {
 					// busy twice or a failing judge: the plain hybrid display, without a message (the network failing too: the error below)
@@ -305,15 +301,15 @@
 					if (!ctl.signal.aborted && server?.q === v) server = { ...server, phase: "plain" };
 				}
 			} catch { if (!ctl.signal.aborted) failed = true; }
-		}), cachedHybrid(v) ? 0 : TYPING_MS);
+		}), cachedHybrid(v, fav) ? 0 : TYPING_MS);
 		return () => { clearTimeout(id); ctl.abort(); };
 	});
 	$effect(() => {
 		if (!API) return;
-		const v = search.q.trim();
+		const v = search.q.trim(), fav = sendable(favs.ids);
 		void again;
 		let stale = false;
-		const id = setTimeout(() => siteSource().facets(v, fetch).then((a) => { if (!stale) apiFacets = { q: v, a }; }, () => { if (!stale) failed = true; }), TYPING_MS);
+		const id = setTimeout(() => siteSource().facets(v, fetch, fav).then((a) => { if (!stale) apiFacets = { q: v, a }; }, () => { if (!stale) failed = true; }), TYPING_MS);
 		return () => { clearTimeout(id); stale = true; };
 	});
 	// typing and choosing where to look update the URL in place (without a history entry): the query and the scope, the one as much as the other
