@@ -1,16 +1,14 @@
-import { preloadData } from "$app/navigation";
-import { resolve } from "$app/paths";
 import { account } from "./account.svelte";
 import { ApiError } from "./api";
+import { siteSource } from "./data/source";
 import { download, siteUrl } from "./export-file";
 import { relationIndex } from "./graph-model";
 import { t } from "./i18n/index";
 import { journeyFilename, journeyMarkdown, pathDraftMarkdown, type JourneyPage } from "./journey-markdown";
 import { serializeRoute } from "./journey";
 import { createJourney, getJourney, updateJourney, type Journey } from "./journeys";
-import { toPage } from "./links";
 import { typeLabel } from "./type-meta";
-import type { GraphData, PageData } from "./types";
+import type { GraphData } from "./types";
 
 // A journey of the graph and the account: save it, export it as Markdown. The state on screen is the graph page's
 // (components/journey/journey-flow.svelte.ts); this module talks to the API, to the pages' data and to the browser's download.
@@ -41,28 +39,24 @@ export async function saveJourney(route: readonly string[], link: SavedLink | nu
 // ---- export -----------------------------------------------------------------------------------------------------------
 
 export const fetchGraph = async (): Promise<GraphData> => {
-	const res = await fetch(resolve("/graph.json"));
-	if (!res.ok) throw new Error(`HTTP ${res.status}`);
-	return (await res.json()) as GraphData;
+	return (await siteSource().graph(fetch)).data;
 };
 
 /**
- * The pages of a route with their whole content. The site already ships it: every page is prerendered with its data
- * (`wiki/<id>/__data.json`: title, type, summary and the Markdown), and SvelteKit's `preloadData` reads it. One page at a
- * time, because the router keeps a single preload at a time. A page the wiki does not have is left out (the export says so);
- * one whose data could not be read stays without its content (`partial`): the export is written anyway.
+ * The pages of a route with their whole content, read through the SiteSource (`lib/data/`): `pages?ids=&include=md` of the live API, or the mirror file
+ * of each page in a static export. A page the wiki does not have is left out (the export says so); one whose data could not be read stays without its
+ * content (`partial`): the export is written anyway.
  */
 async function loadPages(ids: readonly string[], graph: GraphData): Promise<{ pages: Map<string, JourneyPage>; partial: boolean }> {
 	const nodes = new Map(graph.nodes.map((n) => [n.id, n])), pages = new Map<string, JourneyPage>();
+	const { found, missing } = await siteSource().pages(ids, fetch).catch(() => ({ found: [], missing: [] as string[] }));
+	const text = new Map(found.map((p) => [p.id, p])), gone = new Set(missing);
 	let partial = false;
 	for (const id of new Set(ids)) {
-		const node = nodes.get(id);
+		const node = nodes.get(id), page = text.get(id);
 		const known: JourneyPage | undefined = node && { id, title: node.title, type: node.type, description: node.description };
-		let result: Awaited<ReturnType<typeof preloadData>> | undefined;
-		try { result = await preloadData(toPage(id)); } catch { /* the network: the page keeps no content */ }
-		const page = result?.type === "loaded" ? (result.data as { page?: PageData }).page : undefined;
-		if (page && page.id === id && typeof page.md === "string") pages.set(id, { id, title: page.title, type: page.type, description: page.description, md: page.md });
-		else if (result?.type === "error" && result.status === 404 && !known) continue; // not in the wiki (any more)
+		if (page) pages.set(id, page);
+		else if (gone.has(id) && !known) continue; // not in the wiki (any more)
 		else if (known) { pages.set(id, known); partial = true; }
 		else partial = true;
 	}

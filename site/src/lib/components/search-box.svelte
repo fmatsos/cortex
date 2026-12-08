@@ -9,8 +9,10 @@
 	import { favs } from "#lib/favs.svelte.js";
 	import { toPage, toRoute } from "#lib/links.js";
 	import { parseQuery, wantsFav, withPassage } from "#lib/query.js";
-	import { type Engine, loadEngine } from "#lib/search-client.js";
-	import { cachedHybrid, hybrid, probe, rows as serverRows, worthAsking, type Row } from "#lib/server-search.js";
+	import { API, siteSource } from "#lib/data/source.js";
+	import { cardOf, cardsOf } from "#lib/page-cards.js";
+	import { type Engine, type FilterSuggestion, loadEngine } from "#lib/search-client.js";
+	import { cachedHybrid, hybrid, probe, rows as serverRows, rowsFrom, serverAsks, TYPING_MS, worthAsking, type Row } from "#lib/server-search.js";
 	import { search } from "#lib/search-state.svelte.js";
 	import { assistant } from "#lib/assistant.svelte.js";
 	import { t } from "#lib/i18n/index.js";
@@ -36,6 +38,8 @@
 	let failed = $state(false); // the search index could not be loaded
 	// pages found by meaning (`cortex serve` only): added after the local pages, once typing pauses; null for the query they answer
 	let semantic = $state<{ q: string; rows: Row[] }>();
+	// api mode: the server's suggestions for the input they answer (no local index)
+	let suggestion = $state<{ q: string; filters: FilterSuggestion[]; titles: SearchDoc[] }>();
 	const layout = new PanelLayout();
 	const uid = $props.id(); // stable identifier: the prerendered HTML is identical on every export
 	const listId = `sb-${uid}`;
@@ -45,7 +49,7 @@
 	onMount(() => { mac = /mac|iphone|ipad/i.test(navigator.platform); });
 	// this field is the one that Ctrl+K and "/" activate as long as it is on screen
 	$effect(() => (input ? search.register(input) : undefined));
-	const warm = () => { failed = false; loadEngine().then((e) => (engine = e), () => (failed = true)); };
+	const warm = () => { if (API) return; failed = false; loadEngine().then((e) => (engine = e), () => (failed = true)); };
 	const abs = (rel: string) => new URL(rel, location.href).href;
 	let flashTimer: ReturnType<typeof setTimeout>;
 	const flash = (m: string) => { notice = m; clearTimeout(flashTimer); flashTimer = setTimeout(() => (notice = ""), 1800); };
@@ -54,7 +58,7 @@
 	$effect(() => (open ? layout.track(() => wrap) : undefined));
 
 	const items = $derived(paletteItems({
-		open, live, value, engine, semantic, setValue,
+		open, live, value, engine, semantic, suggestion, setValue,
 		refocus: () => { active = -1; input?.focus(); },
 		deactivate: () => { active = -1; },
 		close: () => { open = false; },
@@ -65,28 +69,44 @@
 
 	// Typing pauses (~250 ms): the server's hybrid results (no judge), when it has the API. The previous request is cancelled; offline or
 	// on any error, nothing is said. The panel's own pages come first and stay: the new ones only add at the end of the page group.
-	const DEBOUNCE = 250;
-	const accept = (q: string, res: Awaited<ReturnType<typeof hybrid>>) => {
-		if (!engine || !open || value.trim() !== q) return;
+	const accept = async (q: string, res: Awaited<ReturnType<typeof hybrid>>) => {
+		if (API) await cardsOf(res.hits.map((h) => h.id)); // no local index: the hits' pages are read by id
+		if ((!engine && !API) || !open || value.trim() !== q) return;
 		const keep = cur?.key; // the active option stays the same option, wherever the list now puts it
-		semantic = { q, rows: serverRows(engine, parseQuery(q), res, favs.has) };
+		const p = parseQuery(q);
+		semantic = { q, rows: engine ? serverRows(engine, p, res, favs.has) : rowsFrom((id) => { const doc = cardOf(id); return doc && { doc }; }, p, res, favs.has) };
 		if (keep) { const i = items.findIndex((x) => x.key === keep); if (i >= 0) active = i; }
 	};
 	$effect(() => {
 		const q = value.trim();
-		if (live || !open || !engine || !q || !worthAsking(q)) return;
+		if (live || !open || (!engine && !API) || !q || !(API ? serverAsks(parseQuery(q)) : worthAsking(q))) return;
 		const ctl = new AbortController();
 		const cached = cachedHybrid(q);
 		const run = async () => {
 			try {
-				if (!cached && !(await probe())) return;
+				if (!cached && !API && !(await probe())) return;
 				const res = cached ?? (await hybrid(q, ctl.signal));
-				if (!ctl.signal.aborted) untrack(() => accept(q, res));
+				if (!ctl.signal.aborted) await untrack(() => accept(q, res));
 			} catch { /* offline, cancelled or failing server: the local results are the answer */ }
 		};
-		const id = cached ? undefined : setTimeout(run, DEBOUNCE);
+		const id = cached ? undefined : setTimeout(run, TYPING_MS);
 		if (cached) void run();
 		return () => { clearTimeout(id); ctl.abort(); };
+	});
+
+	// Api mode: filters and titles come from the server (`suggest`), once typing pauses; a stale answer is never shown (it is for another input).
+	// No vocabulary terms (they are not in site.db). Offline or failing: the palette keeps what it has.
+	$effect(() => {
+		const q = value;
+		if (!API || !open || !q.trim() || q.length > 500) return;
+		let stale = false;
+		const id = setTimeout(async () => {
+			try {
+				const s = await siteSource().suggest(q, fetch), titles = await cardsOf(s.titles.map((x) => x.id));
+				if (!stale) suggestion = { q, filters: s.filters, titles };
+			} catch { /* offline or failing server */ }
+		}, TYPING_MS);
+		return () => { clearTimeout(id); stale = true; };
 	});
 
 	/**
@@ -126,7 +146,7 @@
 	const state = $derived.by(() => {
 		if (live || !open || !value.trim()) return undefined;
 		if (failed) return "error";
-		if (!engine) return "loading";
+		if (!engine && !API) return "loading";
 		if (items.some((i) => i.kind !== "ask")) return undefined; // the ask item alone must not hide loading, failure or "no result"
 		return wantsFav(parseQuery(value)) && !favs.ids.length ? "nofav" : "none";
 	});

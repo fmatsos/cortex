@@ -1,5 +1,5 @@
 import type { Page, Route } from "@playwright/test";
-import { expect, test } from "./helpers";
+import { expect, test, mirrorFile } from "./helpers";
 
 // Lot 4 of the redesign: the rail's full height, readable metadata, "Explore links" from what was found, the capability notices and the error
 // page's way out, the floating layers (focus return, one modal at a time, the toast above the phone's bar) and one continuity journey.
@@ -18,7 +18,7 @@ async function mount(page: Page, opts: { readOnly?: boolean; signedIn?: boolean;
     if (path === "/api/spaces") return json({ spaces: [{ name: "demo", title: null, read_only: !!opts.readOnly, content: ["notes", "resources"] }, ...(opts.many ? [{ name: "veille", title: "Veille", read_only: false, content: ["notes"] }] : [])], canCreate: false, default: "demo" });
     if (/^(\/s\/demo)?\/api\/search$/.test(path)) return json({ hits: [], spaces: ["demo", "veille"] });
     if (path === "/s/demo/share/api") return json({ paths: ["inbox/partage-x.md"] });
-    if (/^(\/s\/demo)?\/api\//.test(path)) return json({}, 404);
+    if (/^(\/s\/demo)?\/api\//.test(path) && !mirrorFile(req.url())) return json({}, 404); // the mirror of the site API is a file of the build
     const stat = path.match(/^\/s\/demo(\/.*)$/);
     if (!stat) return route.continue();
     const response = await route.fetch({ url: origin + stat[1] + url.search }).catch(() => undefined);

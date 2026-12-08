@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./helpers";
+import { expect, test, mirrorFile } from "./helpers";
 
 // Accounts on the front end: the header menu (sign-in methods, identity, sign-out), the `?auth=` announcement, the account
 // page (conversations, journeys, deletion) and the synchronisation of theme, language and favorites. There is no real
@@ -38,6 +38,7 @@ const newMock = (over: Partial<Mock> = {}): Mock => ({
 
 async function mockApi(page: Page, m: Mock) {
   await page.route("**/api/**", async (route) => {
+    if (mirrorFile(route.request().url())) return route.fallback();
     const req = route.request(), url = new URL(req.url()), path = url.pathname, method = req.method();
     m.calls.push(`${method} ${path}${url.search}`);
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });

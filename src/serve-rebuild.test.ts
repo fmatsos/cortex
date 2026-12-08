@@ -173,6 +173,7 @@ test("stopping the server stops the export child", async () => {
 test("the export child is this very cortex: the entry point under src/, run with the same bun", async () => {
   const [bun, entry] = exportArgv("/wiki", "/out");
   expect(exportArgv("/wiki", "/out").slice(2)).toEqual(["export", "--out", "/out"]);
+  expect(exportArgv("/wiki", "/out", "api").slice(2)).toEqual(["export", "--out", "/out", "--data", "api"]);
   const r = Bun.spawnSync([bun, entry, "--version"], { stdout: "pipe" });
   expect(r.stdout.toString().trim()).toBe(pkg.version);
 });
@@ -251,4 +252,18 @@ test("/api/status: HEAD is a 204 probe, other methods 405, both uncached", async
   const post = await fetch(`http://localhost:${port}/api/status`, { method: "POST" });
   expect(post.status).toBe(405);
   expect(post.headers.get("cache-control")).toBe("no-store");
+});
+
+test("an api build made for another base is not a complete one (its shell holds absolute paths); a static one, or an unmarked base, is", () => {
+  const w = wiki(), dir = join(w.root, ".cortex/serve/a");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "index.html"), "x");
+  markComplete(dir, "api", "");
+  expect(completedAt(dir, "")).toBeGreaterThan(0);
+  expect(completedAt(dir, "/s/veille")).toBeUndefined();
+  expect(completedAt(dir)).toBeGreaterThan(0);
+  markComplete(dir, "static", "");
+  expect(completedAt(dir, "/s/veille")).toBeGreaterThan(0);
+  writeFileSync(`${dir}.done`, JSON.stringify({ at: new Date().toISOString() })); // a marker of an earlier version
+  expect(completedAt(dir, "/s/veille")).toBeGreaterThan(0);
 });

@@ -3,7 +3,7 @@
 	import { dev, version } from "$app/env";
 	import Icon from "#lib/components/icon.svelte";
 	import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
-	import { type OfflineState, estimateBytes, formatBytes, isOfflineState, percent } from "#lib/offline.js";
+	import { type OfflineState, type ToWorker, estimateBytes, formatBytes, isOfflineState, percent } from "#lib/offline.js";
 	import type { IconName } from "#lib/icons.js";
 	import { spaceKey } from "#lib/storage.js";
 	import { t } from "#lib/i18n/index.js";
@@ -63,7 +63,7 @@
 		timer = setTimeout(() => (announce = note = ""), MESSAGE_MS);
 	}
 
-	const post = (message: { type: "status" | "download-all" | "cancel" }) => {
+	const post = (message: ToWorker) => {
 		const target = registration?.active ?? navigator.serviceWorker.controller;
 		target?.postMessage(message);
 		if (target && message.type === "status") { clearTimeout(quiet); quiet = setTimeout(() => { if (!sw) silent = true; }, 2000); }
@@ -202,6 +202,12 @@
 			<p class="text-muted-foreground px-2 pb-1 text-sm">{offline ? t("offline.readyText.offline") : t("offline.readyText")}</p>
 
 			{#if sw}
+				<!-- per device (the service worker keeps it, not the account): on, the whole wiki is downloaded now and after each new version -->
+				<DropdownMenu.Item role="menuitemcheckbox" aria-checked={sw.keep} closeOnSelect={false} disabled={offline && !sw.keep} class="pl-8" onSelect={() => post({ type: "keep", on: !sw?.keep })}>
+					{#if sw.keep}<span aria-hidden="true" class="bg-current pointer-events-none absolute left-3 size-2"></span>{/if}
+					{t("offline.keep")}
+				</DropdownMenu.Item>
+				<p class="text-muted-foreground px-2 pb-1 text-sm">{t("offline.keepHint")}</p>
 				{#if running && download}
 					<p class="px-2 pb-1 text-sm">{t("offline.downloading", { percent: t("common.percent", { n: percent(download.done, download.total) }), size: formatBytes(download.bytes) })}</p>
 					<progress class="accent-primary mx-2 mb-1 h-2 w-[calc(100%-1rem)]" max={download.total} value={download.done} aria-label={t("offline.download")}></progress>

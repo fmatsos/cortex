@@ -103,9 +103,10 @@ test("export: static site, rewritten links, linked notes, raw/ not published, se
   expect(files(out2)).toEqual(files(out));
   for (const f of files(out)) expect(readFileSync(join(out2, f), "utf8")).toBe(readFileSync(join(out, f), "utf8"));
 
-  // offline: the service worker precaches the pages, their data, the search index and the graph (compared above: reproducible)
+  // offline: the service worker knows the pages, their data (the mirror of the page API), the search index and the graph (compared above: reproducible)
   const sw = html("service-worker.js");
-  for (const p of ["graph.json", "search-index.json", "wiki/concepts/a/", "wiki/concepts/a/__data.json", "_app/immutable/"]) expect(sw).toContain(p);
+  for (const p of ["graph.json", "search-index.json", "wiki/concepts/a/", "api/site/pages/concepts/a.json", "_app/immutable/"]) expect(sw).toContain(p);
+  expect(existsSync(join(out, "wiki/concepts/a/__data.json"))).toBe(false); // the page's data is the mirror's, loaded in the browser
 
   const graph = JSON.parse(html("graph.json"));
   expect(graph.nodes.map((n: any) => n.id).sort()).toEqual(["concepts/a", "concepts/b", "entities/c", "sources/s"]);
@@ -143,7 +144,7 @@ test("export: static site, rewritten links, linked notes, raw/ not published, se
   for (const f of all) {
     const t = readFileSync(join(out, f), "utf8");
     expect(t).not.toContain("SECRET-DU-CORPS-RAW");
-    if (!f.startsWith("log/")) expect(t).not.toContain("01a1a5c9-5e80-7075-ae13-aab03b0a8697"); // the journal names raw ids in its text
+    if (!/^(log\/|api\/site\/(log|home)\.json$|(search\/)?index\.html$)/.test(f)) expect(t).not.toContain("01a1a5c9-5e80-7075-ae13-aab03b0a8697"); // the journal (and its mirror, and the home and search pages that carry its latest entries) names raw ids in its text
   }
 }, 120_000);
 
@@ -249,6 +250,6 @@ test("export: a changed page changes only its own files, the shared data and the
   expect(d.added).toEqual([]);
   expect(d.removed).toEqual([]);
   // the page and its data, the search index and the footer figures: nothing else (the other pages are byte-identical)
-  expect(d.changed).toEqual(["footer.json", "search-index.json", "wiki/concepts/b/", "wiki/concepts/b/__data.json"]);
+  expect(d.changed).toEqual(["api/site/pages/concepts/b.json", "footer.json", "search-index.json", "wiki/concepts/b/"]);
   expect(existsSync(join(two, "_app/immutable"))).toBe(true);
 }, 120_000);

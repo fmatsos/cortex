@@ -12,12 +12,20 @@ export const DICTS: Record<Locale, Dict> = { en, fr };
 export const LOCALE_NAMES: Record<Locale, string> = { en: "English", fr: "Français" };
 
 declare const __CORTEX_LOCALE__: string | undefined;
-/** Locale of the export (cortex.json `language`): the prerendered HTML and the "default" choice. */
-export const defaultLocale: Locale = typeof __CORTEX_LOCALE__ === "string" && __CORTEX_LOCALE__ === "fr" ? "fr" : "en";
+/** Locale of the export (cortex.json `language`): the prerendered HTML and the "default" choice. Api mode: replaced once at boot by `setInstance` (`meta`, runtime-meta.ts). */
+export let defaultLocale: Locale = typeof __CORTEX_LOCALE__ === "string" && __CORTEX_LOCALE__ === "fr" ? "fr" : "en";
 
 declare const __CORTEX_CONTENT_LANG__: string | undefined;
 /** Language of the wiki's own text (BCP 47, cortex.json `language`): put in `lang` on the content zones (article body, titles, answers), so that it survives a change of interface language. */
-export const contentLang: string = typeof __CORTEX_CONTENT_LANG__ === "string" && __CORTEX_CONTENT_LANG__ ? __CORTEX_CONTENT_LANG__ : defaultLocale;
+export let contentLang: string = typeof __CORTEX_CONTENT_LANG__ === "string" && __CORTEX_CONTENT_LANG__ ? __CORTEX_CONTENT_LANG__ : defaultLocale;
+
+/** The instance's own languages, read at runtime in api mode (the app bundle is built from a fixture): to call before the first render, these are not reactive. */
+export const setInstance = (locale: string, content: string) => {
+	const was = defaultLocale;
+	defaultLocale = locale === "fr" ? "fr" : "en";
+	contentLang = content || defaultLocale;
+	if (current === was) current = defaultLocale; // a language the visitor picked is not the instance's to change
+};
 
 let current: Locale = defaultLocale;
 /** Locale in force; changed only by the language selector (browser side). */

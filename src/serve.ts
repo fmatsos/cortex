@@ -1,3 +1,4 @@
+import type { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
@@ -29,6 +30,7 @@ import { addedPaths, addSpace, archiveSpace, recordable, restoreSpace } from "./
 import { checkTitle, spaceAdmin } from "./space-admin";
 import { legacyWorker } from "./legacy-worker";
 import { appOrigin, bearerOf, isApiPath, preflight, versionRoute, withCors } from "./app-api";
+import { siteApiRoute, siteDbReader } from "./site-api-route";
 
 /**
  * `cortex serve`: the exported site, plus `POST /api/verify` (a human marks a page reviewed from the site). With
@@ -42,6 +44,7 @@ import { appOrigin, bearerOf, isApiPath, preflight, versionRoute, withCors } fro
  * An entry that fails stays in `inbox/` and is retried at the next share, sync or start.
  * `GET /api/search`: the hybrid search with the site's operators, and with `judge=1` the judge's ranking (src/search-api.ts).
  * In a multi-space instance, `GET /api/search?q=…&spaces=a,b|all` at the root searches several spaces for a signed-in visitor (`searchAcross`).
+ * `GET /api/site/*`: the read API over `.cortex/site.db`, the derived store the export writes (src/site-api.ts, docs/SITE-API.md); never written here, reopened after each rebuild.
  * `GET /api/status`: is the site being rebuilt (a build running or waiting), and how the last one ended; the site shows a small indicator.
  * `GET /api/version`, and CORS on the API for the mobile app's origins only (src/app-api.ts).
  * `POST /api/compile`: compiles the space's pending sources now, one `cortex compile <id> --batch` child at a time, each committed (with
@@ -52,7 +55,9 @@ import { appOrigin, bearerOf, isApiPath, preflight, versionRoute, withCors } fro
 export type ServeOpts = {
   port: number; sync: boolean; reviewer: string; say?: (m: string) => void; ask?: AskFn;
   /** The command that exports the site into `out` (a child process; exit 0 = the site is complete). Default: this very cortex, `export --out`. */
-  exportCmd?: (root: string, out: string) => string[];
+  exportCmd?: (root: string, out: string, data?: "static" | "api") => string[];
+  /** How the site gets its data (docs/SITE-API.md): `api` (default) or `static` (the rollback), passed to the export as `--data`. In api mode the client routes that are not files answer the shell with 200. */
+  data?: "static" | "api";
   /** Quiet time before a rebuild starts, so the requests of one burst (sync, inbox, review) share one build. Default 300 ms. */
   settleMs?: number;
   /** The page embeddings' refresh (injectable for tests). Default: embed.ts. */
@@ -218,6 +223,21 @@ export function sameOrigin(h: Headers): boolean {
 export const inboxCommitMessage = (sources: string[]) =>
   `inbox: add sources from inbox${sources.length ? `\n\n${sources.map((s) => `- ${s}`).join("\n")}` : ""}`;
 
+/** The files of the static mirror of `/api/site` (written by a static build, site/src/routes/api/site/): the pages', the lists' and the home's. Nothing else of the live API is ever a file. */
+const SITE_MIRROR = /^\/api\/site\/(?:(?:pages|paths)\/.+|home|tags|log|changes|review|maintenance|paths)\.json$/;
+
+/** The routes of the site that an api build does not prerender: the SPA shell answers them. */
+const CLIENT_ROUTE = /^\/(?:search|tags|log|changes|review|maintenance|paths)?\/?$/;
+/** Whether the shell is the right answer for this path in an api build: the lists and the home always, a path or a page only when `site.db` has it (else a 404, shell or not). Never `/api/`, `/_app/` or a file. */
+function clientRoute(pathname: string, db?: Database): boolean {
+  if (CLIENT_ROUTE.test(pathname)) return true;
+  const m = /^\/(wiki|paths)\/(.+?)\/?$/.exec(pathname);
+  if (!m || !db) return false;
+  let key: string;
+  try { key = decodeURIComponent(m[2]!); } catch { return false; }
+  return !!db.query(m[1] === "wiki" ? "SELECT 1 FROM pages WHERE id = ?" : "SELECT 1 FROM paths WHERE slug = ?").get(key);
+}
+
 /** File of the export for a URL path: `x/` → x/index.html, `x` → x, x.html or x/index.html; never outside `dir`. */
 export function fileFor(dir: string, pathname: string): string | undefined {
   let p: string;
@@ -233,15 +253,19 @@ export function fileFor(dir: string, pathname: string): string | undefined {
  * failed) is never served.
  */
 export const markerOf = (dir: string) => `${dir}.done`;
-export function markComplete(dir: string) {
+export function markComplete(dir: string, data?: "static" | "api", base = "") {
   const tmp = `${markerOf(dir)}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ at: new Date().toISOString() }));
+  writeFileSync(tmp, JSON.stringify({ at: new Date().toISOString(), data, base }));
   renameSync(tmp, markerOf(dir)); // atomic: the marker is whole or absent
 }
-/** When a complete build ended (ms since the epoch), undefined when the folder is not a complete one. */
-export function completedAt(dir: string): number | undefined {
+/**
+ * When a complete build ended (ms since the epoch), undefined when the folder is not a complete one. With `base` (the mount of the site,
+ * "" or `/s/<name>`): an api build made for another base is not one, its shell holds absolute paths (a static build has relative ones).
+ */
+export function completedAt(dir: string, base?: string): number | undefined {
   try {
-    const at = Date.parse(JSON.parse(readFileSync(markerOf(dir), "utf8")).at);
+    const m = JSON.parse(readFileSync(markerOf(dir), "utf8")), at = Date.parse(m.at);
+    if (base !== undefined && m.data === "api" && (m.base ?? "") !== base) return undefined;
     return Number.isFinite(at) && existsSync(join(dir, "index.html")) ? at : undefined;
   } catch { return undefined; }
 }
@@ -259,7 +283,7 @@ function hookExit() {
 const EXPORT_TIMEOUT_MS = 15 * 60_000;
 
 /** The child that exports the site: the cortex running this code (the sources, or the sources a binary unpacked; `BUN_BE_BUN` is inherited in the latter). */
-export const exportArgv = (_root: string, out: string) => [process.execPath, join(import.meta.dir, "cortex.ts"), "export", "--out", out];
+export const exportArgv = (_root: string, out: string, data?: "static" | "api") => [process.execPath, join(import.meta.dir, "cortex.ts"), "export", "--out", out, ...(data ? ["--data", data] : [])];
 
 /** The child that compiles one source: the cortex running this code, as `exportArgv`. `--batch`: no conversation, the Source page is prepared by cortex. */
 export const compileArgv = (_root: string, id: string) => [process.execPath, join(import.meta.dir, "cortex.ts"), "compile", id, "--batch"];
@@ -295,6 +319,8 @@ type Site = {
   halt(): Promise<void>;
   /** The build folder served now (for the journal). */
   current(): string | undefined;
+  /** Whether the build served now has this path: a file, or in api mode a client route that the shell answers (`clientRoute`). */
+  has(pathname: string): boolean;
 };
 
 /** `base`: where the site is mounted (`/s/<space>` in a multi-space instance, "" otherwise), the export's `CORTEX_SITE_BASE`. */
@@ -308,8 +334,9 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
   const dirs = [join(root, ".cortex/serve/a"), join(root, ".cortex/serve/b")];
   const settleMs = o.settleMs ?? 300, exportCmd = o.exportCmd ?? exportArgv, embeddings = o.embeddings ?? refresh;
   // the newest complete build of a previous run is served at once; the other folder is where the next build goes
-  const done = dirs.map((d) => completedAt(d)), previous = done[0] === undefined && done[1] === undefined ? undefined : (done[1] ?? -1) > (done[0] ?? -1) ? 1 : 0;
+  const done = dirs.map((d) => completedAt(d, base)), previous = done[0] === undefined && done[1] === undefined ? undefined : (done[1] ?? -1) > (done[0] ?? -1) ? 1 : 0;
   let current: string | undefined = previous === undefined ? undefined : dirs[previous], next = previous === undefined ? 0 : 1 - previous;
+  const siteDb = siteDbReader(join(root, ".cortex/site.db")); // written by the export (renamed into place): read-only here, reopened when its file is replaced
 
   // Rebuilds: one build at a time, in a child process, and one slot of waiting. A request made while a build runs, or while the
   // quiet time before it lasts, joins the next build: any number of requests give one build, plus one if they came during it.
@@ -333,10 +360,11 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
           await rm(out, { recursive: true, force: true });
           try {
             // one export at a time for the whole process: every space's export writes `site/` under one lock, so the others wait their turn
-            await exports(() => (stopped ? undefined : runChild(root, exportCmd(root, out), (c) => (exporter = c), base ? { CORTEX_SITE_BASE: base } : {})));
+            await exports(() => (stopped ? undefined : runChild(root, exportCmd(root, out, o.data), (c) => (exporter = c), base ? { CORTEX_SITE_BASE: base } : {})));
             if (!existsSync(join(out, "index.html"))) throw new Error("the export wrote no index.html");
-            markComplete(out);
+            markComplete(out, o.data, base);
             current = out; next = 1 - next;
+            siteDb.get(); // the export renamed a new site.db into place before it ended: take it now (a request would, at its first call)
             last = { at: new Date().toISOString(), ok: true, ms: Math.round(performance.now() - t0) }; // with the swap: "not building" is only seen once the new site is served
             say(`site rebuilt in ${took()} (${out}), ${asked(n)}`);
             void reindex(); // after the swap: the site never waits for the embeddings
@@ -465,8 +493,9 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
     async sync() { await serial(pull); void rebuild(); void ingest(); },
     rebuild() { void rebuild(); },
     // stopping the server stops the export child too (it holds site/.export.lock)
-    stop() { stopped = true; exporter?.kill(); compiler?.kill(); },
+    stop() { stopped = true; exporter?.kill(); compiler?.kill(); siteDb.close(); },
     current: () => current,
+    has: (pathname) => !!current && (!!fileFor(current, pathname) || (o.data === "api" && existsSync(join(current, "404.html")) && clientRoute(pathname, siteDb.get()?.db))),
     async halt() { site.stop(); await exporter?.exited.catch(() => {}); await building?.catch(() => {}); await compiling?.catch(() => {}); },
     async fetch(req, srv, url) {
       if (url.pathname === "/api/verify") {
@@ -529,7 +558,7 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
         if (judge) srv.timeout(req, 0); // up to `judge.search_candidates` calls outlast Bun's 10 s idle timeout
         try {
           const r = await searchSite(root, url.searchParams.get("q") ?? "", {
-            limit: Number(url.searchParams.get("limit")), judge,
+            limit: Number(url.searchParams.get("limit")), judge, siteDb,
             lock: () => { if (busy.judging) return; busy.judging = true; return () => { busy.judging = false; }; },
           });
           return Response.json(r.body, { status: r.status, headers });
@@ -537,6 +566,12 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
           say(`search: ${(e as Error).message}`);
           return Response.json({ error: (e as Error).message }, { status: 500, headers });
         }
+      }
+      if (url.pathname === "/api/site" || url.pathname.startsWith("/api/site/")) {
+        // the static mirror of the API (`api/site/pages/<id>.json` and the list files, written by a static build) is a file of the site: it goes on to the files below, not to the live
+        // route (which would look for a page whose id ends in `.json`). Only those (`SITE_MIRROR`); nothing else of the live API is ever a file. The access check already ran (the space's visibility).
+        const mirror = SITE_MIRROR.test(url.pathname) && current && fileFor(current, url.pathname);
+        if (!mirror) return siteApiRoute(req, url, siteDb, say); // GET and HEAD only
       }
       if (url.pathname === "/api/markdown") {
         // a Markdown text drawn as the wiki's pages are (the same sanitized renderer): the preview of the site's Add page. No model, nothing written
@@ -653,6 +688,10 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
       const f = fileFor(current!, url.pathname);
       if (f) return new Response(Bun.file(f));
       const nf = join(current!, "404.html");
+      if (o.data === "api") { // a missing asset or API path is a plain 404, not the shell
+        if (existsSync(nf) && clientRoute(url.pathname, siteDb.get()?.db)) return new Response(Bun.file(nf), { headers: { "content-type": "text/html; charset=utf-8" } });
+        if (/^\/(?:api|_app)\/|\.[^/]+$/.test(url.pathname) && !/^\/wiki\//.test(url.pathname)) return notFound();
+      }
       return new Response(existsSync(nf) ? Bun.file(nf) : "Not found", { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
     },
   };
@@ -666,7 +705,8 @@ const loopback = (req: Request, srv: Server<undefined>) =>
 const notFound = () => new Response("Not found", { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
 const noStore = { "cache-control": "no-store" };
 
-export async function serve(root: string, o: ServeOpts) {
+export async function serve(root: string, opts: ServeOpts) {
+  const o: ServeOpts = { ...opts, data: opts.data ?? "api" }; // api is the default; `--data static` is the way back
   const say = o.say ?? console.log;
   // one change at a time (pull, write, commit, push): git and the files are shared
   // ponytail: one queue (and one "question at a time") for every space of the instance, a monorepo has one git index; per space when it hurts
@@ -740,10 +780,10 @@ export async function serve(root: string, o: ServeOpts) {
     const def = await loadConfig(root).then((c) => c.default_space, () => undefined);
     return typeof def === "string" && sites.has(def) ? def : sites.size === 1 ? [...sites.keys()][0] : undefined;
   };
-  /** The default space, when the visitor may see it and its build has a file for this path (`/wiki/x/` is wiki/x/index.html); else undefined. */
+  /** The default space, when the visitor may see it and its build has this path: a file (`/wiki/x/` is wiki/x/index.html) or, in api mode, a client route; else undefined. */
   const legacyTarget = async (req: Request, url: URL) => {
-    const name = await defaultSpace(), built = name && sites.get(name)?.current();
-    return name && built && fileFor(built, url.pathname) && await may(name, req) ? name : undefined;
+    const name = await defaultSpace();
+    return name && sites.get(name)?.has(url.pathname) && await may(name, req) ? name : undefined;
   };
   /** The space `/` leads to: `default_space` if the visitor may see it, else the first they may. */
   const landing = async (names: string[]) => { const def = await loadConfig(root).then((c) => c.default_space, () => undefined); return def && names.includes(def) ? def : names[0]; };

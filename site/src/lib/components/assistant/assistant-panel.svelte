@@ -11,7 +11,9 @@
 	import StepLine from "./step-line.svelte";
 	import { assistant, MAX_QUESTION, type Segment, type Step, type Turn } from "#lib/assistant.svelte.js";
 	import SearchScope from "#lib/components/search-scope.svelte";
-	import { loadEngine, type Engine } from "#lib/search-client.js";
+	import { loadEngine } from "#lib/search-client.js";
+	import { API, siteSource } from "#lib/data/source.js";
+	import { cardOf, cardsOf } from "#lib/page-cards.js";
 	import { toPage, toRoute } from "#lib/links.js";
 	import { typeIcon } from "#lib/type-meta.js";
 	import { contentLang, t } from "#lib/i18n/index.js";
@@ -36,7 +38,7 @@
 	const max = $derived(Math.max(MIN, Math.min(MAX, Math.floor(vw / 2))));
 	// the chosen width, held within the bounds of the window as it is now (the choice itself survives a narrower window)
 	const width = $derived(Math.min(max, Math.max(MIN, pref)));
-	let engine = $state<Engine>();
+	let sample = $state<{ title: string; type: string }[]>([]); // the pages the example questions are drawn from
 	onMount(() => {
 		const mq = matchMedia(DOCK);
 		const sync = () => (docked = mq.matches);
@@ -46,7 +48,10 @@
 			const saved = Number(localStorage.getItem(KEY));
 			if (Number.isFinite(saved) && saved >= MIN) pref = Math.round(saved);
 		} catch { /* storage blocked: the default width */ }
-		loadEngine().then((e) => (engine = e), () => {});
+		// the search index's docs (static); in api mode the home's cards (the featured, hubs and people), without any index
+		// ponytail: an example is missing when the home holds no page of its type. Upgrade path: `pages?type=&limit=1` per type, a request each.
+		if (API) void siteSource().home(fetch).then((h) => (sample = [...h.featured, ...h.hubs, ...h.people]), () => {});
+		else loadEngine().then((e) => (sample = e.docs), () => {});
 		return () => { mq.removeEventListener("change", sync); document.documentElement.style.removeProperty("--assistant-width"); };
 	});
 
@@ -126,7 +131,12 @@
 		html.replace(/(href|id)="(#?)(fn(?:ref)?-[^"]*)"/g, `$1="$2t${turn.id}-$3"`)
 			.replace(/href="(?![a-z][\w+.-]*:|#|\/)([^"]+)"/gi, (_, h: string) => `href="${new URL(h, root()).pathname}"`);
 
-	const docOf = (id: string) => engine?.docs.find((d) => d.id === id);
+	const docOf = cardOf;
+	// the pages an answer lists are read by id (the index's docs, or `pages?ids=`)
+	$effect(() => {
+		const ids = assistant.turns.flatMap((t) => (t.answer ? [...t.answer.retained, ...t.answer.related, ...t.answer.cited] : []));
+		if (ids.length) void cardsOf(ids).catch(() => {});
+	});
 	/** Pages under an answer, written by code: retained and related (the judge), then the others it cites. */
 	const lists = (turn: Turn) => {
 		const a = turn.answer!;
@@ -141,9 +151,9 @@
 
 	// example questions from the wiki itself: a few concepts, entities and syntheses, chosen once per panel
 	const examples = $derived.by(() => {
-		if (!engine) return [];
+		if (!sample.length) return [];
 		const pick = (type: string, key: string) => {
-			const of = engine!.docs.filter((d) => d.type === type);
+			const of = sample.filter((d) => d.type === type);
 			const d = of[Math.floor(Math.random() * of.length)];
 			return d ? t(key, { title: d.title }) : undefined;
 		};

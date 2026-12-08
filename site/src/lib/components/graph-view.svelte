@@ -2,7 +2,7 @@
 	import { onMount, tick, untrack } from "svelte";
 	import { storageKey } from "#lib/storage.js";
 	import { goto, replaceState } from "$app/navigation";
-	import { resolve } from "$app/paths";
+	import { siteSource } from "#lib/data/source.js";
 	import { account } from "#lib/account.svelte.js";
 	import JourneyDialogs from "#lib/components/journey/journey-dialogs.svelte";
 	import { JourneyFlow } from "#lib/components/journey/journey-flow.svelte.js";
@@ -43,6 +43,7 @@
 	let calm = $state(false);
 	let run = 0; // replay generation: any other move bumps it and the replay stops
 	let notice = $state("");
+	let truncated = $state(false); // api mode: the graph holds only the most linked pages
 	let query = $state("");
 	let active = $state(0);
 	let searchOpen = $state(false);
@@ -179,10 +180,9 @@
 		async function start() {
 			const me = ++generation; error = "";
 			try {
-				const response = await fetch(resolve("/graph.json"));
-				if (!response.ok) throw new Error(`HTTP ${response.status}`);
-				const g = await response.json() as GraphData;
+				const { data: g, truncated: cut } = await siteSource().graph(fetch);
 				if (me !== generation) return;
+				truncated = cut;
 				raw = g; // The HTML list remains available even if WebGL is unavailable.
 				const [{ createGraph }] = await Promise.all([import("#lib/graph-sigma.js"), document.fonts.ready]);
 				if (me !== generation) return;
@@ -316,6 +316,7 @@
 	</div>
 </div>
 <p role="status" class="text-muted-foreground mt-2 min-h-5 text-sm">{notice}</p>
+{#if truncated}<p class="text-muted-foreground text-sm" data-graph-truncated>{tr("graph.truncated")}</p>{/if}
 <p class="sr-only" role="status" data-graph-announce>{announce}</p>
 
 <div class="mt-1 grid min-w-0 gap-3 {sel || mode === 'journey' ? 'lg:grid-cols-[minmax(0,1fr)_20rem]' : ''}" class:hidden={listMode}>

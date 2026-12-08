@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fold } from "../site/src/lib/fold";
@@ -20,6 +20,7 @@ import { LIMITS } from "./limits";
 import { layoutGraph } from "./graph-layout";
 import { maintenance } from "./maintenance";
 import { readPaths, sitePaths } from "./reading-paths";
+import { publishSiteDb, tmpPathOf, writeSiteDb } from "./site-db";
 
 export const SITE_DIR = join(import.meta.dir, "../site");
 
@@ -412,7 +413,14 @@ export function frontendFingerprint(siteDir = SITE_DIR): string {
   return h.digest("hex");
 }
 
-export async function exportSite(root: string, out: string, say: (m: string) => void = console.log) {
+/**
+ * How the site gets its data (docs/SITE-API.md): `static` prerenders every page with a mirror of the API next to it (a static host serves it all);
+ * `api` leaves the converted routes unprerendered, the browser reads the live `/api/site` of `cortex serve` (`cortex export --data api`).
+ * Part of the build inputs (the `version` below), passed to the build through its variables, never through the shell's environment.
+ */
+export type SiteMode = "static" | "api";
+
+export async function exportSite(root: string, out: string, say: (m: string) => void = console.log, mode: SiteMode = "static") {
   checkOut(root, out);
   const t0 = performance.now();
   const at = exportNow(); // export date and time (SOURCE_DATE_EPOCH if provided, for a reproducible export): outside the site version
@@ -427,13 +435,15 @@ export async function exportSite(root: string, out: string, say: (m: string) => 
   await size("maintenance.json", upkeep);
   await Bun.write(join(dataDir, "build.json"), JSON.stringify({ generatedAt: at.toISOString(), links: graph.links.length }));
   say(`${data.pages.length} pages, ${graph.links.length} links, search index ${(idxBytes / 1024).toFixed(0)} KB`);
+  // site.db (docs/SITE-API.md): written beside its place, renamed onto it once the build and the service worker stamp succeeded, so a failed export keeps the previous one
+  const siteDb = join(root, ".cortex/site.db"), siteDbTmp = tmpPathOf(siteDb);
 
   // Vite and SvelteKit are only loaded here: the other commands stay as fast
   // version = fingerprint of the frontend (code, assets, language and options compiled into it), NOT of the data: it is written into every
   // page and into the hashed resources, so a data-dependent one would change every file at every export and leave no file in common
   // with the previous site. What the data changes is told, file by file, by the offline manifest (see `stampServiceWorker`).
-  const version = sha256(frontendFingerprint() + data.locale + data.contentLang + JSON.stringify(data.features)).slice(0, 12);
-  const vars = { CORTEX_SITE_DATA: dataDir, CORTEX_SITE_OUT: resolve(out), CORTEX_SITE_LANG: data.locale, CORTEX_SITE_CONTENT_LANG: data.contentLang, CORTEX_SITE_FEATURES: JSON.stringify(data.features), CORTEX_SITE_VERSION: version };
+  const version = sha256(frontendFingerprint() + data.locale + data.contentLang + JSON.stringify(data.features) + mode).slice(0, 12);
+  const vars = { CORTEX_SITE_DATA: dataDir, CORTEX_SITE_OUT: resolve(out), CORTEX_SITE_LANG: data.locale, CORTEX_SITE_CONTENT_LANG: data.contentLang, CORTEX_SITE_FEATURES: JSON.stringify(data.features), CORTEX_SITE_VERSION: version, CORTEX_SITE_DB: siteDbTmp, CORTEX_SITE_MODE: mode };
   // The build is process-global (env, cwd, console) and shares site/.svelte-kit: one at a time per machine.
   const unlock = lockBuild();
   // The build reads these from the environment (SvelteKit's forked workers reload vite.config.ts): set for the build only, then restored.
@@ -442,6 +452,8 @@ export async function exportSite(root: string, out: string, say: (m: string) => 
   Object.assign(process.env, vars);
   console.log = () => {}; // SvelteKit and the adapter are chatty (« npm run preview »…); errors go through console.error
   try {
+    for (const f of readdirSync(dirname(siteDb))) if (f.startsWith("site.db.tmp-")) rmSync(join(dirname(siteDb), f), { force: true }); // an export killed before its catch ran (the build lock is ours)
+    writeSiteDb(siteDb, { data, graph, paths, maintenance: upkeep, generatedAt: at, space: spaceNameOf(root) }); // at tmpPathOf(siteDb), which the build is given
     const { createBuilder } = await import("vite");
     rmSync(join(SITE_DIR, ".svelte-kit"), { recursive: true, force: true }); // no stale pieces from a previous export
     process.chdir(SITE_DIR); // SvelteKit resolves src/ and .svelte-kit from the current folder
@@ -449,6 +461,7 @@ export async function exportSite(root: string, out: string, say: (m: string) => 
     await (await createBuilder({ root: SITE_DIR, logLevel: "warn" })).buildApp();
   } catch (e) {
     const m = (e as Error).message;
+    rmSync(siteDbTmp, { force: true });
     if (/native binding/i.test(m)) throw new Error(`Vite native binding not found for ${process.platform}-${process.arch}: reinstall with "bun install --omit optional" in the Cortex folder (see DESIGN §9).`);
     throw e;
   } finally {
@@ -456,7 +469,9 @@ export async function exportSite(root: string, out: string, say: (m: string) => 
     for (const [k, v] of Object.entries(prev)) v === undefined ? delete process.env[k] : (process.env[k] = v);
     unlock();
   }
-  stampServiceWorker(resolve(out), version);
+  // an api build prerenders nothing at `/`: the shell (404.html, the same document) is also its index.html, which `serve` needs to take the build for complete
+  if (mode === "api") copyFileSync(join(resolve(out), "404.html"), join(resolve(out), "index.html"));
+  try { stampServiceWorker(resolve(out), version); publishSiteDb(siteDbTmp, siteDb); } catch (e) { rmSync(siteDbTmp, { force: true }); throw e; }
   say(`${paint.ok("✓")} Site written to ${resolve(out)} (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
 }
 

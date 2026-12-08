@@ -39,6 +39,8 @@ test.describe("service worker of a site served at the root, before and after mig
       throw new Error("cortex serve did not start");
     };
     const stop = async () => { const s = server; server = undefined; if (!s) return; const gone = new Promise((r) => s.once("exit", r)); s.kill(); await gone; };
+    let loads = 0;
+    page.on("load", () => loads++);
     try {
       await serve();
       await page.goto(origin + "/");
@@ -47,6 +49,7 @@ test.describe("service worker of a site served at the root, before and after mig
       const before = await page.evaluate(async () => ({ scopes: (await navigator.serviceWorker.getRegistrations()).map((r) => new URL(r.scope).pathname), caches: await caches.keys() }));
       expect(before.scopes).toEqual(["/"]);
       expect(before.caches.some((c) => c.startsWith("cortex-wiki:/:"))).toBe(true);
+      await page.waitForLoadState("networkidle"); // what the page asks after its load (footer.json, the probes) is answered before the server goes away
       await stop();
       // the wiki changes while the visitor is away: what the old worker kept is now out of date
       appendFileSync(join(root, "wiki/concepts/alpha.md"), "\nA narwhal sentence added after the first visit.\n");
@@ -59,10 +62,11 @@ test.describe("service worker of a site served at the root, before and after mig
         await page.goto(origin + path);
         await page.waitForURL(origin + ends);
         // the retiring worker updates, deletes the root site's caches and removes itself; the space's own worker takes over
-        await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map((r) => new URL(r.scope).pathname)), { timeout: 30_000 }).toEqual(["/s/veille/"]);
+        await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map((r) => new URL(r.scope).pathname)).catch(() => undefined), { timeout: 30_000 }).toEqual(["/s/veille/"]); // undefined: the worker reloaded the page under the evaluation
         const after = await page.evaluate(async () => ({ caches: await caches.keys(), title: document.title }));
         expect(after.caches.filter((c) => c.startsWith("cortex-wiki:/:")), "no cache of the old root site").toEqual([]);
       }
+      expect(loads, "page loads up to here: each visit and the reload the retiring worker asks for, no loop").toBeLessThanOrEqual(8);
       // the deep URL shows the current page of the space (serve swaps in its rebuild a few seconds after it started), not the copy the old worker kept
       // (a rebuild that loses the export lock to another export of the machine is not started again by itself: it is asked again now and then)
       let asked = 0;

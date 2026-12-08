@@ -27,6 +27,13 @@ test("unknown option ou valeur manquante : exit 2, une ligne française, pas de 
   oneLine(r.err);
 });
 
+test("export --data: static or api only, a usage error before any build", () => {
+  const r = run("export", "--data", "nope");
+  expect(r.code).toBe(2);
+  expect(r.err).toContain("--data expects static or api");
+  oneLine(r.err);
+});
+
 test("--limit invalide : erreur d'usage (search et log)", () => {
   for (const a of [["search", "x", "--limit", "abc"], ["search", "x", "--limit", "0"], ["log", "--limit", "abc"], ["log", "--limit=-1"]]) {
     const r = run(...a);

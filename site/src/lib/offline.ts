@@ -10,7 +10,7 @@ import { getLocale, intlLocale, t } from "./i18n/index";
 export const NETWORK_TIMEOUT_MS = 3000;
 /** Maximum number of entries kept "on the fly" (visited pages): beyond it, the oldest are removed. */
 export const MAX_RUNTIME_ENTRIES = 120;
-/** Average size of a wiki file (a page = its HTML + its `__data.json`, about 40 KB, measured): used to estimate the full download. */
+/** Average size of a wiki file (a page = its HTML, which inlines its data, + the mirror JSON of that data: about 40 KB, measured when the data was a `__data.json`, not measured again): used to estimate the full download. */
 export const AVG_WIKI_FILE_BYTES = 20 * 1024;
 
 /** Prefix of this wiki's caches: the namespace AND the scope, because CacheStorage is shared per origin (neighboring subpaths). */
@@ -18,7 +18,7 @@ export function cachePrefix(scope: string): string {
 	return `cortex-wiki:${new URL(scope).pathname}:`;
 }
 
-/** `core`: base, index and explicitly downloaded pages; `runtime`: visited pages (bounded). One version = two caches. */
+/** `core`: the shell and what was downloaded on request; `runtime`: what was kept while visiting (the pages bounded). One version = two caches. */
 export function cacheNames(scope: string, version: string) {
 	const prefix = cachePrefix(scope);
 	return { prefix, core: `${prefix}${version}`, runtime: `${prefix}${version}:runtime` };
@@ -35,37 +35,94 @@ export function obsoleteCaches(existing: readonly string[], scope: string, versi
 
 /**
  * Cache key of a static document: without search parameters (`/search/?q=…` is the same page as `/search/`)
- * nor anchor. Immutable resources have none, the function is neutral to them.
+ * nor anchor. Immutable resources have none, the function is neutral to them. `query`: the search is part of the key (the live `/api/site`, where
+ * `log?limit=200` and `log?limit=12` are two answers).
  */
-export function cacheKey(href: string): string {
+export function cacheKey(href: string, query = false): string {
 	const u = new URL(href);
-	u.search = "";
+	if (!query) u.search = "";
 	u.hash = "";
 	return u.href;
 }
 
-/** Statuses for which a local copy is better than the response: temporary outages. 404 and 410 are real absences: never masked. */
 /**
- * The server's API (`/api/…`: accounts, assistant, review) under this scope: never cached nor answered by the service worker, or a
- * signed-out visitor would still read the previous user's `/api/me`, and the sign-in redirections would meet the offline page.
+ * Manifest path of a file of the static mirror of the page API (`api/site/pages/<id>.json`, see `routes/api/site/`): the data of a wiki page,
+ * the same JSON the live `/api/site/pages/<id>` answers. It belongs to the page: kept with it, on demand. The live endpoint has no `.json`.
  */
-export function isApiPath(href: string, scope: string): boolean {
-	const base = new URL(scope).pathname.replace(/\/?$/, "/");
-	return new URL(href).pathname.startsWith(`${base}api/`);
+export function isMirrorPath(path: string): boolean {
+	const p = path.replace(/^\/+/, "");
+	return p.startsWith("api/site/pages/") && p.endsWith(".json");
 }
 
+/**
+ * The mirror of the list endpoints (`api/site/{home,tags,log,changes,review,maintenance,paths}.json`, `api/site/paths/<slug>.json`): the data of the list
+ * routes and of the home and search routes (`home`). A file of the site like the pages' (`isMirrorPath`): on-demand content, kept when fetched while
+ * visiting; the only role left here is to let `isApiPath` through.
+ */
+export function isListMirrorPath(path: string): boolean {
+	const p = path.replace(/^\/+/, "");
+	return /^api\/site\/(?:home|tags|log|changes|review|maintenance|paths)\.json$/.test(p) || /^api\/site\/paths\/.+\.json$/.test(p);
+}
+
+/**
+ * The server's API (`/api/…`: accounts, assistant, review, the live `/api/site`) under this scope: never cached nor answered by the service worker, or a
+ * signed-out visitor would still read the previous user's `/api/me`, and the sign-in redirections would meet the offline page. The static mirror
+ * (`isMirrorPath`, `isListMirrorPath`) is a file of the site, not the API: it is cached like the page it belongs to.
+ */
+export function isApiPath(href: string, scope: string, api = false): boolean {
+	const base = new URL(scope).pathname.replace(/\/?$/, "/"), path = new URL(href).pathname;
+	return path.startsWith(`${base}api/`) && !isMirrorPath(path.slice(base.length)) && !isListMirrorPath(path.slice(base.length)) && !(api && isSiteApiPath(href, scope));
+}
+
+/**
+ * Api mode (`cortex export --data api`): the GET endpoints of the live `/api/site` the site reads, kept as visited like the mirror files of a static
+ * build: a wiki page, `home`, `meta`, the lists, the paths, the graph overview and area. Not `pages` itself (`?ids=`: cards and the journey, one answer per
+ * list of ids, unbounded), `revs` (the manifest of the sync, read fresh), `facets` and `suggest` (the search side, which is not offered offline in this mode).
+ * Everything else under `/api/` (`search`, `ask`, auth, account, spaces, sync, status) is never matched here.
+ */
+export function isSiteApiPath(href: string, scope: string): boolean {
+	const base = new URL(scope).pathname.replace(/\/?$/, "/"), path = new URL(href).pathname;
+	return path.startsWith(`${base}api/site/`) && /^api\/site\/(?:(?:home|meta|tags|log|changes|review|maintenance|paths)(?:\/.+)?|pages\/.+|graph\/(?:overview|area))$/.test(path.slice(base.length));
+}
+
+/** The page id of a wiki document path (`wiki/concepts/a/` is `concepts/a`), `undefined` for any other path. */
+export function wikiPageId(path: string): string | undefined {
+	const m = /^\/?wiki\/(.+?)\/?$/.exec(path);
+	try { return m ? decodeURIComponent(m[1]!) : undefined; } catch { return undefined; }
+}
+
+/** A wiki page of the live API (`api/site/pages/<id>?include=…`), manifest path (query allowed): what the bound of the runtime cache applies to in api mode. */
+export const isApiPage = (path: string): boolean => path.replace(/^\/+/, "").startsWith("api/site/pages/");
+
+/** Statuses for which a local copy is better than the response: temporary outages. 404 and 410 are real absences: never masked. */
 export function isTemporaryFailure(status: number): boolean {
 	return status >= 500 || status === 408 || status === 429;
 }
 
 /**
- * Manifest path (relative to the scope, possibly with a leading `/`): on-demand content (a wiki page or
- * its data) rather than base? (Tags have no page of their own: they lead to the search.) The base: resources, home, lists (`tags/`, `log/`, `graph/`, `search/`) and index.
+ * Shell: what the site needs to boot and whose size does not depend on the wiki: the hashed `_app/immutable/` code and styles and the static assets
+ * (icons, fonts, licenses), without the lazy ones. It is the only thing precached at install. Every other file (prerendered pages, the data, the
+ * mirror JSON, `search-index.json`, `graph.json`, `footer.json`...) is on-demand: kept when fetched while visiting, or all at once on request.
+ * The offline fallback page is not a file: the service worker builds it (`offlineFallbackHtml`).
+ */
+export function shellPaths(immutable: readonly string[], assets: readonly string[]): Set<string> {
+	return new Set([...immutable, ...assets].map((p) => p.replace(/^\/+/, "")).filter((p) => !isLazyAsset(p)));
+}
+
+/** Cascadia Code (~219 KB, real code only) is not part of the shell: a page that uses it asks for it, and it is kept then. */
+export const isLazyAsset = (path: string) => /cascadia-code/.test(path);
+
+/**
+ * Manifest path (relative to the scope, possibly with a leading `/`): a wiki page or its data (the mirror JSON)? These are the entries the bound
+ * of the runtime cache applies to: the shared files (lists, home, `search-index.json`...) are few and a page that was just used needs them, so
+ * they are never evicted to make room for more pages.
  */
 export function isContentPath(path: string): boolean {
-	const p = path.replace(/^\/+/, "");
-	return p.startsWith("wiki/");
+	return path.replace(/^\/+/, "").startsWith("wiki/") || isMirrorPath(path) || isApiPage(path);
 }
+
+/** Name of the cache that holds the "keep the whole wiki offline" setting: not versioned, so it survives updates (and not under the wiki caches' prefix, so no cleanup removes it). */
+export const keepCacheName = (scope: string) => `cortex-wiki-keep:${new URL(scope).pathname}`;
 
 // --- Manifest of the files (incremental update) ----------------------------------------------------------------------------
 
@@ -116,7 +173,7 @@ export function staleImmutable(cached: readonly string[], scope: string, known: 
 	return cached.filter((k) => k.startsWith(dir) && !known.has(k));
 }
 
-/** Keys to remove to keep only the `max` most recent (`keys` is in insertion order, oldest first). */
+/** Keys to remove to keep only the `max` most recent (`keys` is in insertion order, oldest first). Callers pass only the keys that are subject to the bound. */
 export function oldestToEvict<T>(keys: readonly T[], max: number): T[] {
 	return keys.length > max ? keys.slice(0, keys.length - max) : [];
 }
@@ -162,23 +219,25 @@ export type OfflineState = {
 	type: "state";
 	/** version of the service worker that answers (the cache's) */
 	version: string;
-	/** `preparing`: base installation; `ready`: active (hence complete base); `error`: installation impossible */
+	/** `preparing`: shell installation; `ready`: active (hence complete shell); `error`: installation impossible */
 	phase: "preparing" | "ready" | "error";
 	message?: string;
-	/** base: files to download for this version (`total`) and downloaded (`done`); `reused` = kept from the previous version, not downloaded */
+	/** shell: files to download for this version (`total`) and downloaded (`done`); `reused` = kept from the previous version, not downloaded */
 	core: { done: number; total: number; reused: number };
 	wiki: { pages: number; files: number; cached: number };
 	download: { state: DownloadState; done: number; total: number; bytes: number; message?: string };
+	/** "Keep the whole wiki offline" is on for this device */
+	keep: boolean;
 };
 
-export type ToWorker = { type: "status" } | { type: "download-all" } | { type: "cancel" };
+export type ToWorker = { type: "status" } | { type: "download-all" } | { type: "cancel" } | { type: "keep"; on: boolean };
 
 export const isOfflineState = (m: unknown): m is OfflineState => typeof m === "object" && m !== null && (m as { type?: unknown }).type === "state";
 
 /** Progress as a whole percentage, bounded (0 if the total is unknown). */
 export const percent = (done: number, total: number) => (total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 0);
 
-/** Fallback page of an offline navigation to a never-visited page (minimal HTML: the base is not guaranteed). */
+/** Fallback page of an offline navigation to a never-visited page (minimal HTML: nothing else is guaranteed). */
 export function offlineFallbackHtml(scope: string): string {
 	const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 	return `<!doctype html><html lang="${getLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>${esc(t("offline.fallback.title"))} · Cortex</title></head><body style="font-family:system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1rem;line-height:1.6"><h1>${esc(t("offline.fallback.title"))}</h1><p>${esc(t("offline.fallback.body"))}</p><p><a href="${esc(scope)}">${esc(t("offline.fallback.home"))}</a></p></body></html>`;

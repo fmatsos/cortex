@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
-import { expect, test } from "./helpers";
+import { expect, test, mirrorFile } from "./helpers";
 
 // Save, resume and export of the assistant's conversations: the header buttons, the state beside the title, the dialogs,
 // and the account page's Resume and Export. There is no `cortex serve` here: `/api/*` is a mock that keeps its own state.
@@ -32,6 +32,7 @@ const newMock = (over: Partial<Mock> = {}): Mock => ({ ask: true, providers: PRO
 
 async function mockApi(page: Page, m: Mock) {
   await page.route("**/api/**", async (route) => {
+    if (mirrorFile(route.request().url())) return route.fallback();
     const req = route.request(), url = new URL(req.url()), path = url.pathname, method = req.method();
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     const body = () => (req.postData() ? JSON.parse(req.postData()!) : {});
