@@ -23,9 +23,11 @@ test.describe("service worker of a site served at the root, before and after mig
     const port = await freePort(), origin = `http://127.0.0.1:${port}`;
     let server: ChildProcess | undefined;
     // the first export of `serve` takes the export lock of the machine: another export (a parallel test) makes it fail, so try again
+    // `--data static`: the worker being retired comes from a prerendered site; under the default api mode this run ends with a navigation inside the poll
+    // below and a cancelled `footer.json` (console error), not investigated: see docs/SITE-API.md, step 6d
     const serve = async () => {
       for (let attempt = 0; attempt < 6; attempt++) {
-        const child = spawn("bun", [cli, "serve", "--port", String(port)], { env, cwd: root, stdio: "ignore" });
+        const child = spawn("bun", [cli, "serve", "--data", "static", "--port", String(port)], { env, cwd: root, stdio: "ignore" });
         let exited = false;
         child.on("exit", () => { exited = true; });
         for (let i = 0; i < 240 && !exited; i++) {

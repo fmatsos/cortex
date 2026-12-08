@@ -16,10 +16,12 @@ export const HELP = `cortex — second brain
   cortex compile <id…> | --pending [--batch]   (interactive by default; --batch: pages as draft)
   cortex ask "<question>" [--file] [--interactive] [--space a,b|all]   (--space a,b or all: the agent reads several spaces, read-only, never with --file)
   cortex export [--out <folder>] [--data static|api]   (the wiki as an interactive HTML site; default: .cortex/site;
-                                               --data api: pages read the live /api/site of cortex serve, no per-page prerender)
+                                               --data api: pages read the live /api/site of cortex serve, no per-page prerender;
+                                               default static: any static host)
   cortex serve [--port <n>] [--sync] [--data static|api]            (serves the site, pages can be marked reviewed from it as $CORTEX_REVIEWER,
                                                and the phone share target under /share/ (shares → inbox/ → sources);
                                                --sync: git pull before, commit and push after; default port 8080;
+                                               --data: api by default (pages read /api/site), static is the rollback;
                                                site_ask in cortex.json: the site's assistant, questions about the wiki;
                                                a multi-space instance: every space under /s/<name>/, a signed-in person
                                                creates a private one from the site (needs auth); --space <name>: only that one)

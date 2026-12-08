@@ -35,7 +35,7 @@ if (source) {
 }
 `);
 const exportCmd = (_: string, out: string) => [process.execPath, script, out];
-let data: "api" | undefined;
+let data: "api" | "static" | undefined;
 
 const SECRET = "CORTEX_GITHUB_CLIENT_SECRET", AUTH = { auth: { public_urls: ["http://localhost"], github: { client_id: "x", allow: [1] } } };
 let saved: string | undefined, source: string, other: string, sourceBuild: string, otherBuild: string;
@@ -361,7 +361,7 @@ test("api mode: the known client routes answer the shell with 200, a page or a p
 
 test("static mode keeps the shell with 404 for a route that is not a file", async () => {
   process.env.SHELL_404 = "1";
-  const { get } = await start(single());
+  const { get } = await start(single(), source, "static");
   for (const p of ["/search/", "/tags/", "/wiki/concepts/alpha/", "/paths/learn-the-fixture/"]) expect([p, (await get(p)).status]).toEqual([p, 404]);
   expect((await get("/")).status).toBe(200); // the fake export wrote an index.html
 });
@@ -387,7 +387,7 @@ test("a legacy un-prefixed path leads to the default space in api mode by the sa
   const to = async (path: string) => { const r = await api.get(path); return [r.status, r.headers.get("location")]; };
   for (const p of ["/search/?q=a", "/tags/", "/wiki/concepts/alpha/", "/paths/learn-the-fixture/"]) expect(await to(p), p).toEqual([301, `/s/veille${p}`]);
   for (const p of ["/wiki/concepts/absent/", "/paths/absent/", "/foo/", "/foo.png"]) expect((await to(p))[0], p).toBe(404);
-  const stat = await start(instance(["veille"]), source);
+  const stat = await start(instance(["veille"]), source, "static");
   expect((await stat.get("/wiki/concepts/alpha/")).status).toBe(404); // no such file in this static build
   expect((await stat.get("/index.html")).status).toBe(301); // a file: redirected as before
 });

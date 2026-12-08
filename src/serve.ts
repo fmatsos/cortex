@@ -56,7 +56,7 @@ export type ServeOpts = {
   port: number; sync: boolean; reviewer: string; say?: (m: string) => void; ask?: AskFn;
   /** The command that exports the site into `out` (a child process; exit 0 = the site is complete). Default: this very cortex, `export --out`. */
   exportCmd?: (root: string, out: string, data?: "static" | "api") => string[];
-  /** How the site gets its data (docs/SITE-API.md): `static` (default) or `api`, passed to the export as `--data`. In api mode the client routes that are not files answer the shell with 200. */
+  /** How the site gets its data (docs/SITE-API.md): `api` (default) or `static` (the rollback), passed to the export as `--data`. In api mode the client routes that are not files answer the shell with 200. */
   data?: "static" | "api";
   /** Quiet time before a rebuild starts, so the requests of one burst (sync, inbox, review) share one build. Default 300 ms. */
   settleMs?: number;
@@ -701,7 +701,8 @@ const loopback = (req: Request, srv: Server<undefined>) =>
 const notFound = () => new Response("Not found", { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
 const noStore = { "cache-control": "no-store" };
 
-export async function serve(root: string, o: ServeOpts) {
+export async function serve(root: string, opts: ServeOpts) {
+  const o: ServeOpts = { ...opts, data: opts.data ?? "api" }; // api is the default; `--data static` is the way back
   const say = o.say ?? console.log;
   // one change at a time (pull, write, commit, push): git and the files are shared
   // ponytail: one queue (and one "question at a time") for every space of the instance, a monorepo has one git index; per space when it hurts
