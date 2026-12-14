@@ -12,8 +12,11 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-latest, asset: cortex-linux-x64 }
-          - { os: macos-15, asset: cortex-darwin-arm64 }
+          # optional: GitHub's macOS runners sometimes never start; the release then ships without the macOS binary
+          - { os: macos-15, asset: cortex-darwin-arm64, optional: true }
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.optional == true }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
@@ -39,6 +42,8 @@ jobs:
           if-no-files-found: ignore
   publish:
     needs: build
+    # also when the optional macOS build failed or was cancelled: the Linux binary and cortex.js are required (checked below)
+    if: always()
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -52,6 +57,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
+      - name: The required assets are there
+        run: test -f cortex-linux-x64.gz && test -f cortex.js.gz
       - run: sha256sum cortex*.gz > SHA256SUMS
       # cortex upgrade refuses a SHA256SUMS whose signature does not match the public key built into the binary
       - run: bun repo/scripts/sign.ts SHA256SUMS
