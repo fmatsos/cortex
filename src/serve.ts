@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import type { Server, Subprocess } from "bun";
@@ -17,7 +17,7 @@ import { fuseSpaces, search, searchSpaces } from "./search";
 import { searchSite, type SearchHit } from "./search-api";
 import { refresh } from "./embed";
 import { searchInfo } from "./search-index";
-import { inbox, sharedKinds } from "./inbox";
+import { inbox, SIDE, sharedKinds } from "./inbox";
 import { verifyPage } from "./verify";
 import { commitAndPush, git, pullRebase } from "./sync";
 import { pendingSources } from "./pending";
@@ -401,12 +401,14 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
   const pull = () => o.sync && pullRebase(root);
 
   /** `cortex inbox`, then (sync) the new sources committed and pushed; the site rebuilt when something was added. */
+  let failures = new Map<string, string>(); // inbox entry → why its last attempt failed (replaced at each run), what `GET /api/inbox` tells
   const ingest = () => serial(async () => {
     if (stopped) return; // archived: its folder is no longer ours
     const why = readOnly();
     if (why) return say(`inbox: ${why}`); // a read-only space takes in nothing: what waits in inbox/ stays there
     pull();
     const r = await inbox(root, {}, (m) => say(m.text));
+    failures = new Map(r.failures.map((f) => [f.entry, f.reason]));
     if (!r.ok) say("inbox: some entries failed, they stay in inbox/ for the next run");
     const changed = Bun.spawnSync(["git", "-C", root, "status", "--porcelain", "--", "raw", "wiki"]).stdout.toString().trim();
     if (!changed) return;
@@ -546,6 +548,29 @@ async function makeSite(root: string, o: ServeOpts, { say, serial, exports, busy
         busy.compiling = true; run.running = true; run.done = 0; run.failed = 0; run.current = undefined; run.lastError = undefined;
         compiling = compileBatch(`${cfg.client}/${cfg.model ?? "default"}`);
         return Response.json(await compileStatus(), { status: 202, headers: noStore });
+      }
+      if (url.pathname === "/api/inbox") {
+        // what waits in inbox/ (a share whose source could not be fetched stays there), with the last failure known; the member may remove one. Same access as /api/compile
+        if (!["GET", "DELETE"].includes(req.method)) return new Response(null, { status: 405, headers: noStore });
+        const del = req.method === "DELETE", fail = (error: string, status: number) => Response.json({ error }, { status, headers: noStore });
+        if (del && (!req.headers.get("origin") || !sameOrigin(req.headers))) return fail("cross-origin request refused", 403);
+        const refused = await writer(req);
+        if (refused) return refused;
+        const dir = join(root, "inbox");
+        if (del) {
+          const name = url.searchParams.get("name") ?? "";
+          if (!name || /[\\/]|\.\./.test(name) || name.startsWith(".") || name === "urls.txt" || SIDE.test(name)) return fail("not an inbox entry", 400);
+          const why = readOnly();
+          if (why) return fail(why, 409);
+          if (!existsSync(join(dir, name))) return fail("no such entry in the inbox", 404);
+          for (const x of [name, `${name}.note`, `${name}.origin`, `${name}.as`, `${name}.of`]) rmSync(join(dir, x), { force: true });
+          failures.delete(name);
+        }
+        const items = (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []).filter((e) => e.isFile() && !e.name.startsWith(".") && e.name !== "urls.txt" && !SIDE.test(e.name)).sort((a, b) => a.name.localeCompare(b.name)).map(({ name }) => {
+          const link = name.endsWith(".url"), reason = failures.get(name);
+          return { name, kind: link ? "url" : "file", ...(link && { url: readFileSync(join(dir, name), "utf8").trim().split(/\s+/)[0] }), ...(reason && { reason }), since: statSync(join(dir, name)).mtime.toISOString() };
+        });
+        return Response.json({ items }, { headers: noStore });
       }
       if (url.pathname === "/api/search") {
         // the hybrid search with the site's operators; `judge=1` also ranks the hits with the judge (search-api.ts). Always on in serve: reading, no account

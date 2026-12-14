@@ -116,3 +116,28 @@ test("the queue page where the server does not say the visitor may (403, a stati
     await expect(queue(page)).toHaveCount(0);
   }
 });
+
+test("the failed additions: each stuck entry shows its link, reason and date, Remove deletes it and says so; the section is absent when the route is", async ({ page }) => {
+  let items = [
+    { name: "partage-1.url", kind: "url", url: "https://www.01net.com/a/", reason: "HTTP 403", since: "2026-12-10T08:00:00.000Z" },
+    { name: "photo.png", kind: "file", since: "2026-12-11T08:00:00.000Z" },
+  ];
+  const deleted: string[] = [];
+  await mock(page, { reads: [{ running: false, pending: 0, done: 0, failed: 0 }] });
+  await page.route("**/api/inbox**", (route) => {
+    const req = route.request(), name = new URL(req.url()).searchParams.get("name");
+    if (req.method() === "DELETE") { deleted.push(name!); items = items.filter((i) => i.name !== name); }
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items }) });
+  });
+  await page.goto("/queue/");
+  const section = page.locator("[data-failed-additions]");
+  await expect(section.getByRole("listitem")).toHaveCount(2);
+  await expect(section).toContainText("https://www.01net.com/a/");
+  await expect(section).toContainText("HTTP 403");
+  await section.getByRole("button", { name: /01net\.com/ }).click();
+  expect(deleted).toEqual(["partage-1.url"]);
+  await expect(section.getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("status").filter({ hasText: /01net\.com/ })).toHaveCount(1);
+  await section.getByRole("button", { name: /photo\.png/ }).click();
+  await expect(section).toHaveCount(0); // empty: hidden
+});

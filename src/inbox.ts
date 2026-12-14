@@ -33,7 +33,7 @@ const asKind = (s: string | undefined): SourceContent | undefined => SOURCE_CONT
 /** The side files of an entry (`<name>.note`, `.origin`, `.as`, `.of`): never entries of their own. */
 export const SIDE = /\.(note|origin|as|of)$/;
 
-export async function inbox(root: string, opts: { dryRun?: boolean } = {}, report?: Report): Promise<Result & { sources: string[] }> {
+export async function inbox(root: string, opts: { dryRun?: boolean } = {}, report?: Report): Promise<Result & { sources: string[]; failures: { entry: string; reason: string }[] }> {
   const { say, done: result } = collector(report);
   const dir = join(root, "inbox");
   const urlsFile = join(dir, "urls.txt");
@@ -46,12 +46,14 @@ export async function inbox(root: string, opts: { dryRun?: boolean } = {}, repor
   const skipped = new Map<string, string>(); // entries the space does not take (label → reason)
   /** One line per source added (and the pages it links to): `<title> (<id>) ← <entry>`, for a commit body. */
   const sources: string[] = [];
+  /** The entries that failed with the reason (`entry`: the inbox file, or the `urls.txt` line), for the site's queue page. */
+  const failures: { entry: string; reason: string }[] = [];
   const record = (r: Awaited<ReturnType<typeof add>>, label: string): void => {
     if (!r.duplicate && r.ex) sources.push(`${r.ex.title} (${r.id}) ← ${label}`);
     for (const l of r.linked ?? []) if (!("error" in l)) record(l, `${label} (linked)`);
   };
   /** Adds one entry; returns the id of its source (new, or the one already there), undefined when it failed or was skipped. */
-  const run = async (label: string, input: string, note: string | undefined, onOk: () => Promise<unknown>, extra: { url?: string; as?: SourceContent; linkedFrom?: string } = {}): Promise<string | undefined> => {
+  const run = async (label: string, input: string, note: string | undefined, onOk: () => Promise<unknown>, extra: { url?: string; as?: SourceContent; linkedFrom?: string } = {}, entry = label): Promise<string | undefined> => {
     try {
       const r = await add(root, input, { note, ...extra, dryRun: opts.dryRun });
       say("info", `${formatAdd(r, opts.dryRun)}  ← ${label}`);
@@ -62,14 +64,15 @@ export async function inbox(root: string, opts: { dryRun?: boolean } = {}, repor
     } catch (e) {
       if (e instanceof CortexError && e.code === "refused") { skipped.set(label, e.message.replace(/\.$/, "")); return; }
       say("fail", `${label}: ${(e as Error).message}`);
+      failures.push({ entry, reason: (e as Error).message });
       failed++;
     }
   };
 
-  const link = async (line: string, onOk: () => Promise<unknown>) => {
+  const link = async (line: string, onOk: () => Promise<unknown>, entry = line) => {
     const [url, ...rest] = line.split(/\s+/);
-    if (!/^https?:\/\//.test(url)) { say("fail", `${line}: not an http(s) URL`); failed++; return; }
-    await run(url, url, rest.join(" ") || undefined, onOk);
+    if (!/^https?:\/\//.test(url)) { say("fail", `${line}: not an http(s) URL`); failures.push({ entry, reason: "not an http(s) URL" }); failed++; return; }
+    await run(url, url, rest.join(" ") || undefined, onOk, {}, entry);
   };
   for (const raw of lines) {
     const line = raw.trim();
@@ -82,7 +85,7 @@ export async function inbox(root: string, opts: { dryRun?: boolean } = {}, repor
   const ids = new Map<string, string>(); // inbox file → the id of its source, once added
   for (const f of [...files.filter((n) => !ofs.has(n)), ...files.filter((n) => ofs.has(n))]) {
     // `<name>.url`: one link, like a urls.txt line, in a file of its own (one file per share, no write conflict)
-    if (f.endsWith(".url")) { await link((await Bun.file(join(dir, f)).text()).trim(), () => unlink(join(dir, f))); continue; }
+    if (f.endsWith(".url")) { await link((await Bun.file(join(dir, f)).text()).trim(), () => unlink(join(dir, f)), f); continue; }
     const noteFile = join(dir, `${f}.note`), originFile = join(dir, `${f}.origin`), asFile = join(dir, `${f}.as`), ofFile = join(dir, `${f}.of`);
     const origin = await read(originFile);
     const of = ofs.get(f);
@@ -105,5 +108,5 @@ export async function inbox(root: string, opts: { dryRun?: boolean } = {}, repor
 
   if (!added && !known && !failed && !skipped.size) say("info", paint.dim("Empty inbox."));
   else say("info", `${opts.dryRun ? "(dry-run, inbox unchanged) " : ""}${added} added, ${known} already present, ${failed} failed${skipped.size ? `, ${skipped.size} skipped and left in inbox/: ${[...new Set(skipped.values())].join("; ")}` : ""}.`);
-  return { ...result(!failed), sources };
+  return { ...result(!failed), sources, failures };
 }

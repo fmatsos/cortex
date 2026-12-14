@@ -192,3 +192,17 @@ test("inbox: an attachment (<name>.of) is added after its note whatever the name
   expect(String(photo.fm.linked_from)).toBe(noteId);
   expect(String((await docs()).find((d) => d.fm.title === "Réunion")!.fm.linked).split(",").map((s) => s.trim()).sort()).toEqual([attId, photo.path.split("/").at(-2)!].sort());
 });
+
+test("inbox: a failed entry is returned with its reason (the file for a .url, the line for urls.txt)", async () => {
+  const { inbox } = await import("./inbox");
+  const root = mkdtempSync(join(tmpdir(), "cortex-"));
+  await Bun.write(join(root, "cortex.json"), "{}");
+  const srv = Bun.serve({ port: 0, fetch: () => new Response("non", { status: 403 }) });
+  try {
+    await Bun.write(join(root, "inbox/partage-1.url"), `${srv.url}x\n`);
+    await Bun.write(join(root, "inbox/urls.txt"), "ftp://nope\n");
+    const r = await inbox(root);
+    expect(r.failures.map((f) => f.entry).sort()).toEqual(["ftp://nope", "partage-1.url"]);
+    expect(r.failures.find((f) => f.entry === "partage-1.url")!.reason).toContain("403");
+  } finally { srv.stop(true); }
+});
