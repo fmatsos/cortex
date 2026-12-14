@@ -132,3 +132,37 @@ test("extension: element() finds the author in LinkedIn's 2026 feed markup (role
     <p id="t">Revolut a divisé sa facture, dit <a href="/in/abitbold">David Abitbol</a>.</p></div></body>`, "https://www.linkedin.com/feed/");
   expect(c.element(document.getElementById("t")).text).toStartWith("Auteur : Erwan Bernard\n\n");
 });
+
+test("extension: titleOf() takes the first heading, else the first line of 4 words or more, cut on a word boundary; generic lines are skipped", async () => {
+  const c = await load("<body></body>", "https://www.linkedin.com/feed/");
+  expect(c.titleOf("Post du fil d'actualité\n\nJane Doe\n\nSuivre\n\n3 commentaires · 2 partages\n\nLe vrai début du post, avec une phrase.")).toBe("Le vrai début du post, avec une phrase.");
+  expect(c.titleOf("Une longue phrase d'introduction\n\n## Le titre\n\nSuite")).toBe("Le titre");
+  expect(c.titleOf("Michaël Martinez\n\n!\n\n2 j")).toBe("");
+  const long = "mot ".repeat(30).trim();
+  const t = c.titleOf(long);
+  expect(t.length).toBeLessThanOrEqual(81);
+  expect(t).toBe(`${"mot ".repeat(20).trim()}…`);
+});
+
+test("extension: selection() on a social site is titled from its text, on another site by the page's title", async () => {
+  const sel = (document: Document, s: any) => {
+    const frag = document.createDocumentFragment(), div = document.createElement("div");
+    div.innerHTML = "<p>Une phrase choisie dans le fil.</p>";
+    frag.append(...div.childNodes);
+    s.rangeCount = 1; s.getRangeAt = () => ({ cloneContents: () => frag });
+  };
+  const page = "<html><head><title>Fil | Site</title></head><body></body></html>";
+  expect((await load(page, "https://www.linkedin.com/feed/", sel)).selection().title).toBe("Une phrase choisie dans le fil.");
+  expect((await load(page, "https://exemple.org/a", sel)).selection().title).toBe("Fil | Site");
+});
+
+test("extension: element() finds a LinkedIn post id on the container around the block (data-urn or data-id), never the bare feed URL", async () => {
+  for (const attr of ["data-urn", "data-id"]) {
+    const c = await load(`<body><div ${attr}="urn:li:activity:555"><div id="t"><p>Un post sans lien permanent visible dans le bloc.</p></div></div></body>`, "https://www.linkedin.com/feed/");
+    const r = c.element(document.getElementById("t"));
+    expect(permalink(r.links, r.url)).toBe("https://www.linkedin.com/feed/update/urn:li:activity:555");
+  }
+  const c = await load(`<body><div data-id="urn:li:groupPost:1"><p id="t">Texte.</p></div></body>`, "https://www.linkedin.com/feed/");
+  const r = c.element(document.getElementById("t"));
+  expect(permalink(r.links, r.url)).toBe("https://www.linkedin.com/feed/");
+});

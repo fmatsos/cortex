@@ -27,6 +27,7 @@
     pre { margin: 6px 0; padding: 6px; max-height: 5.5em; overflow: hidden; white-space: pre-wrap; word-break: break-word; background: #f1f3f4; font: 11px/1.4 ui-monospace, monospace; }
     textarea { width: 100%; box-sizing: border-box; font: inherit; margin: 0 0 6px; resize: vertical; }
     button { font: inherit; padding: 4px 12px; margin-right: 6px; }
+    select { width: 100%; font: inherit; margin: 0 0 6px; }
     .status { margin: 6px 0 0; min-height: 1.4em; } .err { color: #c62828; }`;
 
   const h = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props); e.append(...kids); return e; };
@@ -99,25 +100,33 @@
       const note = h("textarea", { rows: 3, placeholder: "Pourquoi je garde ça (note, facultative)" });
       const status = h("p", { className: "status", role: "status" });
       const say = (t, err) => { status.textContent = t; status.className = "status" + (err ? " err" : ""); };
+      const space = h("select", { hidden: true, ariaLabel: "Espace de destination" });
       const send = h("button", { textContent: "Envoyer" }), cancel = h("button", { textContent: "Annuler", onclick: close });
       send.onclick = async () => {
         send.disabled = true;
         say("Envoi…");
         try {
-          const r = await chrome.runtime.sendMessage({ type: "cortex-send", title, url, text, links, note: note.value });
+          const r = await chrome.runtime.sendMessage({ type: "cortex-send", title, url, text, links, note: note.value, space: space.hidden ? undefined : space.value });
           if (!r || r.error) throw new Error(r?.error || "Pas de réponse de l'extension.");
-          say("Envoyé ✓");
-          setTimeout(close, 1500);
+          status.className = "status";
+          status.replaceChildren(`Envoyé${r.space ? ` dans « ${r.space} »` : ""}. `, h("a", { href: r.queue, target: "_blank", textContent: "File d'attente" }));
+          setTimeout(close, 6000);
         } catch (e) {
           say(/context invalidated|receiving end/i.test(e.message) ? "L’extension ne répond pas (rechargée depuis l’ouverture de la page ?) : recharge la page et réessaie." : e.message, true);
           send.disabled = false;
         }
       };
-      const el = h("div", { className: "panel" }, h("strong", { textContent: "Envoyer ce bloc à Cortex" }), h("pre", { textContent: text.slice(0, 240) }), note, send, cancel, status);
+      const el = h("div", { className: "panel" }, h("strong", { textContent: "Envoyer ce bloc à Cortex" }), h("pre", { textContent: text.slice(0, 240) }), space, note, send, cancel, status);
       el.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send.click(); });
       shadow.append(el);
       tag.style.display = "none";
       note.focus();
+      // the destination, asked of the service worker (the page cannot reach the server): hidden when the server has no spaces
+      chrome.runtime.sendMessage({ type: "cortex-spaces" }).then((s) => {
+        if (!s) return;
+        space.replaceChildren(...s.list.map(({ name, title }) => Object.assign(new Option(title || name, name), { selected: name === s.current })));
+        space.hidden = false;
+      }, () => {});
     }
     // typing in the note must not trigger the page's own shortcuts (X: j/k, Reddit: a/z…)
     for (const t of ["keydown", "keyup", "keypress"]) host.addEventListener(t, (e) => e.stopPropagation());

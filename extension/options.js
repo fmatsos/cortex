@@ -12,5 +12,5 @@ document.getElementById("f").onsubmit = async (e) => {
   if (!(await chrome.permissions.request({ origins: [hostPattern(server)] }))) return say("Accès refusé : l'extension ne pourra pas joindre le serveur.", true);
   await chrome.storage.sync.set({ server });
   input.value = server;
-  say("Enregistré ✓");
+  say("Enregistré.");
 };

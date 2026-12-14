@@ -20,19 +20,37 @@
   // links of a block, in document order, for lib.js `permalink`: its anchors ({href, time}) and the post ids the page carries as attributes
   // (LinkedIn data-urn, Reddit permalink); `time` is true when the anchor wraps a <time>
   const LI_URN = /^urn:li:(?:activity|share|ugcPost):\d+$/;
-  const linksOf = (root) => {
+  const linksOf = (root, el) => {
     const out = [];
-    for (const n of root.querySelectorAll("a[href],[data-urn],[permalink]")) {
-      const urn = n.getAttribute("data-urn"), perm = n.getAttribute("permalink");
-      if (urn && LI_URN.test(urn)) out.push({ href: `https://www.linkedin.com/feed/update/${urn}/`, time: false });
+    // LinkedIn's post id is often on the post container (data-urn, data-id) around the picked block, not in a link
+    for (let n = el; n; n = n.parentElement) {
+      const urn = [n.getAttribute?.("data-urn"), n.getAttribute?.("data-id")].find((v) => v && LI_URN.test(v));
+      if (urn) { out.push({ href: `https://www.linkedin.com/feed/update/${urn}/`, time: false }); break; }
+    }
+    for (const n of root.querySelectorAll("a[href],[data-urn],[data-id],[permalink]")) {
+      const urn = [n.getAttribute("data-urn"), n.getAttribute("data-id")].find((v) => v && LI_URN.test(v)), perm = n.getAttribute("permalink");
+      if (urn) out.push({ href: `https://www.linkedin.com/feed/update/${urn}/`, time: false });
       if (perm) try { out.push({ href: new URL(perm, document.baseURI).href, time: false }); } catch {}
       if (n.matches("a[href]")) out.push({ href: n.getAttribute("href"), time: !!n.querySelector("time") });
     }
     return out.slice(0, 200);
   };
+  // title of a picked block: its first heading, else its first sentence-like line (4 words at least: names, "Suivre", counters and dates are skipped),
+  // cut on a word boundary near 80 characters; "" when there is none (the page's title of a feed is the same for every post)
+  const GENERIC = /^(post du fil d.actualité|feed post|fil d.actualité)$|^\d[\d\s.,kKM]*\s*(commentaires?|partages?|réactions?|j.aime|likes?|reposts?|vues?|comments?|shares?|views?)\b/i;
+  const titleOf = (text) => {
+    const lines = text.split("\n").map((l) => [/^#+\s/.test(l), l.replace(/\(https?:[^)]*\)|^#+\s|[>*_`\[\]]/g, "").replace(/\s+/g, " ").trim()])
+      .filter(([, l]) => l && !GENERIC.test(l) && l !== document.title.trim());
+    const first = (lines.find(([h]) => h) ?? lines.find(([, l]) => l.split(" ").length >= 4))?.[1] ?? "";
+    if (first.length <= 80) return first;
+    const cut = first.slice(0, 80), sp = cut.lastIndexOf(" ");
+    return `${(sp > 40 ? cut.slice(0, sp) : cut).replace(/[,;:.\s]+$/, "")}…`;
+  };
+  const SOCIAL = /(^|\.)(linkedin\.com|x\.com|twitter\.com|bsky\.app|reddit\.com|facebook\.com|instagram\.com|threads\.net)$/;
   const ok = (text) => ({ title: document.title.trim(), url: location.href, text });
 
   globalThis.__cortex = {
+    titleOf,
     // Readability on a clone (it mutates its input); a page that is not an article (a feed, an app) falls back to its whole body
     page() {
       const article = new Readability(document.cloneNode(true)).parse();
@@ -53,7 +71,7 @@
       const holder = document.createElement("div");
       holder.append(el.cloneNode(true));
       absolute(holder);
-      const links = linksOf(holder);
+      const links = linksOf(holder, el);
       for (const e of holder.querySelectorAll("svg,button,input,select,textarea,[hidden],.visually-hidden")) e.remove();
       // avatars and profile photos (author, commenters, reactions): noise in the source; then links left without text
       const AVATAR = /avatar|profil|profile|photo de|entityphoto|actor/i;
@@ -71,17 +89,17 @@
         .filter((a) => el.contains(post) || !el.contains(a)) // picked text only: a profile linked in it is a mention, not the author
         .map((a) => (a.querySelector('[aria-hidden="true"]')?.textContent.trim() || a.textContent.trim()).split(/\n|•/)[0].trim()).find(Boolean) || "").slice(0, 80);
       if (author && !text.startsWith(author)) text = `Auteur : ${author}\n\n${text}`;
-      // the block's first line as title, rather than the tab's ("Post | LinkedIn")
-      const first = text.replace(/^Auteur : .*\n\n/, "").split("\n").map((l) => l.replace(/[#>*_`\[\]]|\(https?:[^)]*\)/g, "").trim()).find(Boolean) || "";
-      const title = first.length > 80 ? `${first.slice(0, 79)}…` : first;
-      return { ...ok(text), ...(title && { title }), links };
+      const title = titleOf(text.replace(/^Auteur : .*\n\n/, ""));
+      return { ...ok(text), title, links };
     },
     selection() {
       const sel = getSelection(), holder = document.createElement("div");
       for (let i = 0; i < (sel?.rangeCount ?? 0); i++) holder.append(sel.getRangeAt(i).cloneContents());
       absolute(holder);
       const text = toMarkdown(holder.innerHTML);
-      return text ? ok(text) : { error: "Aucune sélection de texte." };
+      if (!text) return { error: "Aucune sélection de texte." };
+      const title = SOCIAL.test(location.hostname) && titleOf(text); // on a feed the tab's title is the same for every post
+      return { ...ok(text), ...(title && { title }) };
     },
   };
 })();

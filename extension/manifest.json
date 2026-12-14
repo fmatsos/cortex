@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Cortex",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Envoie la page affichée (la sélection, ou un bloc choisi) dans l'inbox de Cortex, texte rendu par le navigateur.",
   "icons": { "32": "icons/icon-32.png", "128": "icons/icon-192.png" },
   "permissions": ["activeTab", "scripting", "contextMenus", "storage"],

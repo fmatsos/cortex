@@ -66,13 +66,37 @@ export function permalink(links, pageUrl) {
   return pageUrl;
 }
 
-/** POST to the share app; throws a French message when it fails. */
-export async function send(payload) {
+const SPACE = "space";
+const signIn = (server) => `Connexion requise : ouvre ${server} dans ce navigateur, connecte-toi à Cortex, puis réessaie.`;
+
+/** The spaces the visitor may write to ({list: [{name, title}], current}) or null when the server has none to offer (single-space instance, old server, not signed in): the share then goes to `/share/api`. `current`: the last used one, else the server's default. */
+export async function spaces() {
+  const server = await getServer();
+  if (!server) return null;
+  try {
+    const r = await fetch(`${server}/api/spaces`, { credentials: "include", redirect: "error" });
+    const j = r.ok ? await r.json() : null;
+    const list = Array.isArray(j?.spaces) ? j.spaces.filter((s) => !s.read_only) : [];
+    if (!list.length) return null;
+    const last = (await chrome.storage.sync.get(SPACE))[SPACE];
+    return { list, current: [last, j.default].find((n) => list.some((s) => s.name === n)) ?? list[0].name };
+  } catch { return null; }
+}
+
+/** The last used space (the context menu's destination), or undefined. */
+export const lastSpace = async () => (await chrome.storage.sync.get(SPACE))[SPACE];
+
+/** POST to the share app, to `space` when given (else the server's default space), with the browser's session cookies; returns {space, queue} (the space's queue page, where a failed entry shows). Throws a French message when it fails. */
+export async function send(payload, space) {
   const server = await getServer();
   if (!server) throw new Error("Serveur non configuré : ouvre les options de l'extension.");
   if (!(await chrome.permissions.contains({ origins: [hostPattern(server)] }))) throw new Error("Accès au serveur non autorisé : enregistre à nouveau l'adresse dans les options.");
+  const base = space ? `${server}/s/${encodeURIComponent(space)}` : server;
   let r;
-  try { r = await fetch(`${server}/share/api`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), redirect: "error" }); }
-  catch (e) { throw new Error(`Serveur injoignable ou redirection (SSO ?) sur ${server}. Es-tu sur le LAN ou le VPN ?`); }
-  if (!r.ok) throw new Error(`Refusé par le serveur (${r.status}) : ${(await r.text().catch(() => "")).slice(0, 120)}`);
+  try { r = await fetch(`${base}/share/api`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), credentials: "include", redirect: "error" }); }
+  catch (e) { throw new Error(`Serveur injoignable, ou connexion requise (redirection vers l'authentification). ${signIn(server)}`); }
+  if (r.status === 401 || r.status === 403 || (r.status === 404 && space)) throw new Error(signIn(server)); // a private space the visitor may not see is a 404
+  if (!r.ok) throw new Error(`Refusé par le serveur (${r.status}) : ${(await r.text().catch(() => "")).slice(0, 200)}`);
+  if (space) await chrome.storage.sync.set({ [SPACE]: space });
+  return { space, queue: `${base}/queue/` };
 }

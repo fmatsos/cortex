@@ -567,6 +567,18 @@ test("a share sent from one space's site to another's (the Add page's destinatio
   expect(inbox("a")).toEqual([]);
 });
 
+test("the browser extension (a chrome-extension:// Origin) shares to a private space with the member's session cookie, and only with it", async () => {
+  const root = instance(["a", "priv"], { ...AUTH, default_space: "a" });
+  const ada = person(root, "1");
+  hold(root, "priv", ada.id);
+  const { send } = await start(root);
+  const ext = `chrome-extension://${"a".repeat(32)}`;
+  expect((await send("POST", "/s/priv/share/api", { text: "Un texte capturé", title: "T" }, { origin: ext })).status).toBe(404);
+  const ok = await send("POST", "/s/priv/share/api", { text: "Un texte capturé", title: "T" }, { origin: ext, ...ada.cookie });
+  expect(ok.status).toBe(200);
+  expect(ok.headers.get("access-control-allow-origin")).toBe(ext);
+});
+
 test("a link or a captured page is refused (409, with the reason) by a space of notes; a typed text takes the space's content and is delivered", async () => {
   const root = instance(["a", "n"], { ...AUTH, default_space: "a", spaces: { n: { content: ["notes"] } } });
   const { send } = await start(root);
